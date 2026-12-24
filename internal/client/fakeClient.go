@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,7 @@ func isSecretEnvType(secretName string) bool {
 	return rng.IntN(2) == 0
 }
 
-func (f FakeClient) GetSecretVersions(ref SecretRef) ([]Version, error) {
+func (f FakeClient) GetSecretVersions(_ context.Context, ref SecretRef) ([]Version, error) {
 	seed := seedFromSecretName(string(ref) + "_versions")
 	source := rand.NewPCG(uint64(seed), uint64(seed>>32))
 	rng := rand.New(source)
@@ -92,7 +93,7 @@ func (f FakeClient) createJsonSecret(secretName string) []byte {
 	return prettyJSON.Bytes()
 }
 
-func (f FakeClient) GetSecret(ref SecretRef) ([]byte, error) {
+func (f FakeClient) GetSecret(_ context.Context, ref SecretRef) ([]byte, error) {
 	secretName := string(ref)
 	if isSecretEnvType(secretName) {
 		return f.createEnvSecret(secretName), nil
@@ -127,7 +128,7 @@ func (f FakeClient) createJsonSecretVersion(secretName, version string) []byte {
 	return prettyJSON.Bytes()
 }
 
-func (f FakeClient) GetSecretVersion(ref SecretRef, id VersionID) ([]byte, error) {
+func (f FakeClient) GetSecretVersion(_ context.Context, ref SecretRef, id VersionID) ([]byte, error) {
 	if id == "" {
 		return nil, errEmptyVersionID
 	}
@@ -138,26 +139,30 @@ func (f FakeClient) GetSecretVersion(ref SecretRef, id VersionID) ([]byte, error
 	return f.createJsonSecretVersion(secretName, version), nil
 }
 
-func (f FakeClient) CreateSecret(name string) error {
+func (f FakeClient) CreateSecret(_ context.Context, name string) error {
 	return nil
 }
 
-func (f FakeClient) DeleteSecret(ref SecretRef) error {
+func (f FakeClient) Close() error {
 	return nil
 }
 
-func (f FakeClient) DestroySecretVersion(ref SecretRef, id VersionID) error {
+func (f FakeClient) DeleteSecret(_ context.Context, ref SecretRef) error {
+	return nil
+}
+
+func (f FakeClient) DestroySecretVersion(_ context.Context, ref SecretRef, id VersionID) error {
 	if id == "" {
 		return errEmptyVersionID
 	}
 	return nil
 }
 
-func (f FakeClient) AddSecretVersion(ref SecretRef, payload []byte) error {
+func (f FakeClient) AddSecretVersion(_ context.Context, ref SecretRef, payload []byte) error {
 	return nil
 }
 
-func (f FakeClient) SearchInSecrets(query string) ([]SecretInfo, error) {
+func (f FakeClient) SearchInSecrets(_ context.Context, query string) ([]SecretInfo, error) {
 	seed := seedFromSecretName("search_" + query)
 	source := rand.NewPCG(uint64(seed), uint64(seed>>32))
 	rng := rand.New(source)
@@ -184,7 +189,7 @@ func (f FakeClient) SearchInSecrets(query string) ([]SecretInfo, error) {
 	return results, nil
 }
 
-func (f FakeClient) Secrets() ([]SecretInfo, error) {
+func (f FakeClient) Secrets(_ context.Context) ([]SecretInfo, error) {
 	seed := int64(12345)
 	source := rand.NewPCG(uint64(seed), uint64(seed>>32))
 	rng := rand.New(source)
@@ -208,7 +213,7 @@ func (f FakeClient) Secrets() ([]SecretInfo, error) {
 	return secrets, nil
 }
 
-func (f FakeClient) GetSecretInfo(ref SecretRef) (SecretInfo, error) {
+func (f FakeClient) GetSecretInfo(_ context.Context, ref SecretRef) (SecretInfo, error) {
 	fullPath := string(ref)
 	// Extract secret name from full path
 	parts := strings.Split(fullPath, "/")

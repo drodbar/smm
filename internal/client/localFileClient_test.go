@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,7 +39,7 @@ func TestLocalFileClient_Secrets(t *testing.T) {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
 
-	secrets, err := client.Secrets()
+	secrets, err := client.Secrets(context.Background())
 	if err != nil {
 		t.Errorf("Secrets() returned an error: %v", err)
 	}
@@ -124,7 +125,7 @@ func TestLocalFileClient_GetSecretVersions(t *testing.T) {
 		},
 	}
 
-	versions, err := client.GetSecretVersions("test.env")
+	versions, err := client.GetSecretVersions(context.Background(), "test.env")
 	if err != nil {
 		t.Fatalf("GetSecretVersions failed: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestLocalFileClient_GetSecret(t *testing.T) {
 		},
 	}
 
-	content, err := client.GetSecret("test.env")
+	content, err := client.GetSecret(context.Background(), "test.env")
 	if err != nil {
 		t.Fatalf("GetSecret failed: %v", err)
 	}
@@ -215,7 +216,7 @@ func TestLocalFileClient_SearchInSecrets(t *testing.T) {
 	}
 
 	// Search for "database" - should find file 1
-	results, err := client.SearchInSecrets("database")
+	results, err := client.SearchInSecrets(context.Background(), "database")
 	if err != nil {
 		t.Fatalf("SearchInSecrets failed: %v", err)
 	}
@@ -227,7 +228,7 @@ func TestLocalFileClient_SearchInSecrets(t *testing.T) {
 	}
 
 	// Search for "api" - should find file 2 by both filename and content
-	results, err = client.SearchInSecrets("api")
+	results, err = client.SearchInSecrets(context.Background(), "api")
 	if err != nil {
 		t.Fatalf("SearchInSecrets failed: %v", err)
 	}

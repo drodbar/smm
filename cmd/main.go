@@ -33,9 +33,10 @@ func main() {
 		projectId = config.GetSelectedProjectId()
 	}
 
-	p := tea.NewProgram(model.New(projectId))
+	m := model.New(projectId)
+	defer m.Close()
 
-	_, err := p.Run()
+	_, err := tea.NewProgram(m).Run()
 	if err != nil {
 		return
 	}

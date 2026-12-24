@@ -1,6 +1,8 @@
 package model
 
 import (
+	"context"
+
 	"smm/internal/client"
 	"smm/internal/config"
 	"smm/internal/page"
@@ -8,6 +10,7 @@ import (
 	"smm/internal/view"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/rs/zerolog/log"
 )
 
 type Page interface {
@@ -24,6 +27,20 @@ type Model struct {
 	height    int
 	page      Page
 	ProjectId string
+
+	// projectCtx scopes the current project's background work; it is
+	// cancelled when the project is switched or closed.
+	projectCtx    context.Context
+	cancelProject context.CancelFunc
+	// loads counts started secret loads, so a result that arrives after a
+	// project switch is recognised as stale.
+	loads int
+}
+
+type secretsLoadedMsg struct {
+	load    int
+	secrets []client.SecretInfo
+	err     error
 }
 
 func New(projectId string) *Model {
@@ -31,16 +48,47 @@ func New(projectId string) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
-	err := m.setProjectId(m.ProjectId)
+	cmd := m.openProject(m.ProjectId)
+	if m.ProjectId == "" {
+		m.page.Update(tea.KeyPressMsg{Text: "p"})
+	}
+	return cmd
+}
+
+func (m *Model) openProject(projectId string) tea.Cmd {
+	err := m.setProjectId(projectId)
 	m.initialize()
 
 	if err != nil {
 		m.page.Update(view.ShowProjectSelectMsg{TextAlert: err.Error()})
-	} else if m.ProjectId == "" {
-		m.page.Update(tea.KeyPressMsg{Text: "p"})
 	}
+	return m.loadSecrets()
+}
 
-	return nil
+func (m *Model) loadSecrets() tea.Cmd {
+	if m.gcp == nil {
+		return nil
+	}
+	m.loads++
+	source, ctx, load := m.gcp, m.projectCtx, m.loads
+	m.page.Update(view.ShowToast{Text: "Loading secrets"})
+	return func() tea.Msg {
+		secrets, err := source.Secrets(ctx)
+		return secretsLoadedMsg{load: load, secrets: secrets, err: err}
+	}
+}
+
+// Close cancels the current project's background work and releases its
+// client; call it once the program has quit.
+func (m *Model) Close() {
+	if m.gcp == nil {
+		return
+	}
+	m.cancelProject()
+	if err := m.gcp.Close(); err != nil {
+		log.Error().Err(err).Msg("failed to close secrets client")
+	}
+	m.gcp = nil
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -48,13 +96,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case view.ProjectSelectedMessage:
-		err := m.setProjectId(msg.ProjectId)
-		m.initialize()
-
-		if err != nil {
-			m.page.Update(view.ShowProjectSelectMsg{TextAlert: err.Error()})
+		return m, m.openProject(msg.ProjectId)
+	case secretsLoadedMsg:
+		if msg.load != m.loads {
+			return m, nil
 		}
-		return m, nil
+		if msg.err != nil {
+			return m, m.page.Update(view.ShowProjectSelectMsg{TextAlert: msg.err.Error()})
+		}
+		return m, m.page.Update(page.SecretsLoadedMsg{Secrets: msg.secrets})
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -109,7 +159,9 @@ func (m *Model) setProjectId(projectId string) error {
 	if err != nil {
 		return err
 	}
+	m.Close()
 	m.gcp = newClient
+	m.projectCtx, m.cancelProject = context.WithCancel(context.Background())
 	m.ProjectId = projectId
 
 	return nil

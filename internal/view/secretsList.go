@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"path/filepath"
@@ -107,21 +108,26 @@ func NewSecretsList(width, height int, gcp client.Client) SecretsList {
 	myList.DisableQuitKeybindings()
 	myList.Filter = list.UnsortedFilter
 
-	var secretList []list.Item
+	secretsList := SecretsList{teaView: myList, IsFocused: true}
 
 	if gcp != nil {
-		secretInfos, err := gcp.Secrets()
+		secretInfos, err := gcp.Secrets(context.Background())
 		if err != nil {
 			log.Error().Err(err).Msg("failed to fetch secrets")
 		} else {
-			for _, secretInfo := range secretInfos {
-				secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
-			}
+			secretsList.SetSecrets(secretInfos)
 		}
 	}
 
-	myList.SetItems(secretList)
-	return SecretsList{teaView: myList, IsFocused: true}
+	return secretsList
+}
+
+func (sl *SecretsList) SetSecrets(secretInfos []client.SecretInfo) {
+	var secretList []list.Item
+	for _, secretInfo := range secretInfos {
+		secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
+	}
+	sl.teaView.SetItems(secretList)
 }
 
 func (sl *SecretsList) SelectedItem() Secret {
@@ -268,7 +274,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 	var secretList []list.Item
 
 	if query == "" {
-		secretInfos, err := gcp.Secrets()
+		secretInfos, err := gcp.Secrets(context.Background())
 		if err != nil {
 			log.Error().Err(err).Msg("failed to fetch secrets")
 			return
@@ -277,7 +283,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
 	} else {
-		searchResults, err := gcp.SearchInSecrets(query)
+		searchResults, err := gcp.SearchInSecrets(context.Background(), query)
 		if err != nil {
 			log.Error().Err(err).Msg("failed to search secrets")
 			return

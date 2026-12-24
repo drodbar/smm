@@ -5,6 +5,7 @@ package provider
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"smm/internal/client"
 	"smm/internal/config"
@@ -15,6 +16,9 @@ type Factory func(project config.Project) (client.Client, error)
 // Validate rejects a config entry the provider cannot use, before any client
 // is built. Nil accepts every entry.
 type Validate func(project config.Project) error
+
+// CallTimeout bounds every call made through a client built by New.
+const CallTimeout = 30 * time.Second
 
 type registration struct {
 	factory  Factory
@@ -40,5 +44,9 @@ func New(project config.Project) (client.Client, error) {
 			return nil, err
 		}
 	}
-	return registered.factory(project)
+	built, err := registered.factory(project)
+	if err != nil {
+		return nil, err
+	}
+	return client.Bounded(built, CallTimeout), nil
 }

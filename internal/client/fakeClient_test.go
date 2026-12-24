@@ -1,12 +1,13 @@
 package client
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
 
 func TestFakeClient_CurrentIsNewestVersion(t *testing.T) {
-	versions, err := FakeClient{}.GetSecretVersions("projects/test-project/secrets/a")
+	versions, err := FakeClient{}.GetSecretVersions(context.Background(), "projects/test-project/secrets/a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +29,7 @@ func TestFakeClient_CurrentIsNewestVersion(t *testing.T) {
 }
 
 func TestFakeClient_RejectsEmptyVersionID(t *testing.T) {
-	if _, err := (FakeClient{}).GetSecretVersion("projects/test-project/secrets/a", ""); !errors.Is(err, errEmptyVersionID) {
+	if _, err := (FakeClient{}).GetSecretVersion(context.Background(), "projects/test-project/secrets/a", ""); !errors.Is(err, errEmptyVersionID) {
 		t.Errorf("GetSecretVersion: want errEmptyVersionID, got %v", err)
 	}
 }

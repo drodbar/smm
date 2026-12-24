@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -15,7 +16,33 @@ func TestNewBuildsTheRegisteredProvider(t *testing.T) {
 	got, err := New(config.Project{ID: "demo", Type: "fake"})
 
 	require.NoError(t, err)
-	assert.IsType(t, client.FakeClient{}, got)
+	want, _ := client.FakeClient{}.Secrets(context.Background())
+	secrets, err := got.Secrets(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, want, secrets)
+}
+
+type deadlineProbe struct {
+	client.FakeClient
+	hasDeadline bool
+}
+
+func (p *deadlineProbe) Secrets(ctx context.Context) ([]client.SecretInfo, error) {
+	_, p.hasDeadline = ctx.Deadline()
+	return nil, nil
+}
+
+func TestNewBoundsCallsToTheProvider(t *testing.T) {
+	t.Cleanup(func() { delete(registry, "probe") })
+	probe := &deadlineProbe{}
+	Register("probe", func(project config.Project) (client.Client, error) { return probe, nil }, nil)
+
+	got, err := New(config.Project{ID: "demo", Type: "probe"})
+	require.NoError(t, err)
+	_, err = got.Secrets(context.Background())
+
+	require.NoError(t, err)
+	assert.True(t, probe.hasDeadline)
 }
 
 func TestNewRejectsUnusableEntries(t *testing.T) {
