@@ -2,7 +2,7 @@
 
 # SMM - Secret Manager Manager
 
-**SMM** es una herramienta de interfaz de terminal (TUI) que permite visualizar, editar y gestionar secretos de Google Cloud Platform de manera eficiente y segura.
+**SMM** es una herramienta de interfaz de terminal (TUI) que permite visualizar, editar y gestionar secretos de Google Cloud Secret Manager, AWS Secrets Manager o archivos locales de manera eficiente y segura.
 
 ## Características
 
@@ -12,7 +12,7 @@
 - **Búsqueda avanzada** - busca por nombre o contenido
 - **Copia al portapapeles** con un solo comando
 - **Syntax highlighting** para múltiples formatos (JSON, Bash, INI, PHP)
-- **Multi-proyecto** - cambia fácilmente entre proyectos de GCP
+- **Multi-proyecto** - cambia entre proyectos, cada uno con su propio proveedor
 
 ## Instalación
 
@@ -48,7 +48,7 @@ sudo mv smm /usr/local/bin/  # Opcional: instalar en el sistema
 #### Requisitos previos
 - [Go](https://go.dev/doc/install) (versión 1.24.4 o superior)
 - [Git](https://git-scm.com/book/en/v2/Getting-Started)
-- [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (gcloud)
+- Credenciales de tu proveedor: [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (gcloud) para GCP, [credenciales de AWS](https://docs.aws.amazon.com/sdkref/latest/guide/access.html) para AWS
 
 #### Clonar el repositorio y compilar
 ```bash
@@ -62,7 +62,7 @@ go build -o smm cmd/main.go
 ### Uso básico
 ```bash
 ./smm                    # Usar proyecto por defecto
-./smm -p PROJECT_ID      # Especificar proyecto de GCP
+./smm -p PROJECT_ID      # Especificar proyecto
 ./smm -v                 # Mostrar información de la versión
 ```
 ## Controles de Teclado
@@ -94,7 +94,7 @@ go build -o smm cmd/main.go
 ### Sistema
 | Tecla       | Acción                                                     |
 | ----------- | ---------------------------------------------------------- |
-| `p`         | Cambiar proyecto de GCP                                    |
+| `p`         | Cambiar proyecto                                           |
 | `Esc`       | Refrescar / Cancelar operación                             |
 | `Ctrl+C`    | Salir del programa                                         |
 
@@ -108,9 +108,13 @@ go build -o smm cmd/main.go
 
 ## Autenticación
 
-SMM utiliza la autenticación existente de `gcloud`. Asegúrate de estar autenticado antes de usar la herramienta.
+SMM utiliza las credenciales existentes de cada proveedor. Asegúrate de estar autenticado antes de usar la herramienta.
 
-### Verificar autenticación
+### Google Cloud (`gcp`)
+
+SMM utiliza la autenticación existente de `gcloud`.
+
+#### Verificar autenticación
 
 ```bash
 gcloud config list
@@ -124,7 +128,7 @@ account = tu@email.com
 project = tu-proyecto-gcp
 ```
 
-### Verificar permisos
+#### Verificar permisos
 
 ```bash
 gcloud secrets list --project=tu-proyecto-gcp
@@ -132,17 +136,34 @@ gcloud secrets list --project=tu-proyecto-gcp
 
 Si tienes los permisos necesarios, verás la lista de secretos del proyecto.
 
-### Permisos requeridos
+#### Permisos requeridos
 
 Tu cuenta necesita los siguientes roles de IAM:
 - `roles/secretmanager.viewer` - Para listar y leer secretos
 - `roles/secretmanager.secretVersionManager` - Para crear nuevas versiones
 
-### Autenticación con gcloud
+#### Autenticación con gcloud
 Si no estás autenticado, puedes hacerlo con:
 ```bash
 gcloud auth login
 ```
+
+### AWS (`aws`)
+
+SMM utiliza la cadena de credenciales por defecto del SDK de AWS: variables de entorno, `~/.aws/credentials` y `~/.aws/config` (o el `profile` del proyecto), SSO y roles de instancia.
+
+#### Verificar autenticación y permisos
+
+```bash
+aws sts get-caller-identity
+aws secretsmanager list-secrets --region eu-west-1
+```
+
+#### Permisos requeridos
+
+- Lectura: `secretsmanager:ListSecrets`, `DescribeSecret`, `ListSecretVersionIds`, `GetSecretValue`
+- Escritura: `secretsmanager:CreateSecret`, `PutSecretValue`, `DeleteSecret`
+- `kms:Decrypt` (y `kms:GenerateDataKey` para escribir) en secretos cifrados con una clave KMS gestionada por el cliente
 
 ## Syntax Highlighting
 

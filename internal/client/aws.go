@@ -43,8 +43,6 @@ type Aws struct {
 	api secretsManagerAPI
 }
 
-// NewAws resolves credentials and region through the SDK's default chain;
-// empty profile and region leave the choice to the environment.
 func NewAws(profile, region string) (*Aws, error) {
 	cfg, err := config.LoadDefaultConfig(context.Background(),
 		config.WithSharedConfigProfile(profile),
@@ -141,14 +139,11 @@ func awsSecretInfo(entry types.SecretListEntry) SecretInfo {
 	}
 }
 
-// CreateSecret sends no value, so the secret has no version until the first
-// AddSecretVersion.
 func (a *Aws) CreateSecret(ctx context.Context, name string) (SecretInfo, error) {
 	out, err := a.api.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String(name)})
 	if err != nil {
 		return SecretInfo{}, fmt.Errorf("failed to create secret %q: %w", name, err)
 	}
-	// The response carries no creation date.
 	now := time.Now()
 	return awsSecretInfo(types.SecretListEntry{ARN: out.ARN, Name: out.Name, CreatedDate: &now}), nil
 }
@@ -190,7 +185,6 @@ func (a *Aws) GetSecretVersions(ctx context.Context, ref SecretRef) ([]Version, 
 			})
 		}
 	}
-	// AWS documents no order.
 	slices.SortStableFunc(versions, func(x, y Version) int { return y.CreatedAt.Compare(x.CreatedAt) })
 	return versions, nil
 }
@@ -221,7 +215,6 @@ func (a *Aws) value(ctx context.Context, ref SecretRef, versionID *string) ([]by
 }
 
 func (a *Aws) AddSecretVersion(ctx context.Context, ref SecretRef, payload []byte) error {
-	// The SDK does not check this client-side.
 	if len(payload) == 0 {
 		return errors.New("AWS Secrets Manager does not accept an empty secret value")
 	}

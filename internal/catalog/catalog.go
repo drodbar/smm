@@ -1,7 +1,4 @@
-// Package catalog is what the application talks to: one project's secrets on
-// top of a provider adapter. It owns everything that is not SDK translation —
-// the cached listing, its refresh, and content search — so an adapter only
-// implements client.Client.
+// Package catalog is what the application talks to for one project's secrets.
 package catalog
 
 import (
@@ -18,10 +15,8 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// Well under the per-provider read quotas (AWS GetSecretValue 10,000 TPS, GCP
-// access 90,000/min) while keeping a search over hundreds of secrets quick.
-// Sources: https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_limits.html,
-// https://cloud.google.com/secret-manager/quotas
+// Far below the providers' read quotas while keeping a search over hundreds of
+// secrets quick.
 const searchConcurrency = 8
 
 type provider = client.Client

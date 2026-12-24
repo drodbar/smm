@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,7 +55,7 @@ func (p *deadlineProbe) Secrets(ctx context.Context) ([]client.SecretInfo, error
 func TestNewBoundsCallsToTheProvider(t *testing.T) {
 	t.Cleanup(func() { delete(registry, "probe") })
 	probe := &deadlineProbe{}
-	Register("probe", func(project config.Project) (client.Client, error) { return probe, nil }, nil)
+	Register("probe", func(project config.Project) (client.Client, error) { return probe, nil })
 
 	got, err := New(config.Project{ID: "demo", Type: "probe"})
 	require.NoError(t, err)
@@ -86,26 +85,4 @@ func TestNewRejectsUnusableEntries(t *testing.T) {
 			assert.ErrorContains(t, err, tc.wantErr)
 		})
 	}
-}
-
-func TestRegisterAddsAProviderGuardedByItsValidate(t *testing.T) {
-	t.Cleanup(func() { delete(registry, "custom") })
-	built := false
-	Register("custom", func(project config.Project) (client.Client, error) {
-		built = true
-		return client.FakeClient{}, nil
-	}, func(project config.Project) error {
-		if project.ID == "bad" {
-			return errors.New("bad entry")
-		}
-		return nil
-	})
-
-	_, err := New(config.Project{ID: "bad", Type: "custom"})
-	assert.EqualError(t, err, "bad entry")
-	assert.False(t, built, "factory ran for an entry its validate rejected")
-
-	_, err = New(config.Project{ID: "good", Type: "custom"})
-	assert.NoError(t, err)
-	assert.True(t, built)
 }

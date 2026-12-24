@@ -64,10 +64,10 @@ projects:
 			built[project.ID].listErr = errors.New("denied")
 		}
 		return built[project.ID], nil
-	}, nil)
+	})
 	provider.Register("model-test-broken", func(project config.Project) (client.Client, error) {
 		return nil, errors.New("boom")
-	}, nil)
+	})
 	return built
 }
 

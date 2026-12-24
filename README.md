@@ -2,7 +2,7 @@
 
 # SMM - Secret Manager Manager
 
-**SMM** is a Terminal User Interface (TUI) tool that allows you to efficiently and securely view, edit, and manage Google Cloud Platform secrets.
+**SMM** is a Terminal User Interface (TUI) tool that allows you to efficiently and securely view, edit, and manage secrets in Google Cloud Secret Manager, AWS Secrets Manager or local files.
 
 ## Features
 
@@ -12,7 +12,7 @@
 - **Advanced search** - search by name or content
 - **Copy to clipboard** with a single command
 - **Syntax highlighting** for multiple formats (JSON, Bash, INI, PHP)
-- **Multi-project** - easily switch between GCP projects
+- **Multi-project** - switch between projects, each backed by its own provider
 
 ## Installation
 
@@ -48,7 +48,7 @@ sudo mv smm /usr/local/bin/  # Optional: install system-wide
 #### Prerequisites
 - [Go](https://go.dev/doc/install) (version 1.24.4 or higher)
 - [Git](https://git-scm.com/book/en/v2/Getting-Started)
-- [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (gcloud)
+- Credentials for your provider: [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (gcloud) for GCP, [AWS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/access.html) for AWS
 
 #### Clone repository and build
 ```bash
@@ -62,7 +62,7 @@ go build -o smm cmd/main.go
 ### Basic usage
 ```bash
 ./smm                    # Use default project
-./smm -p PROJECT_ID      # Specify GCP project
+./smm -p PROJECT_ID      # Specify project
 ./smm -v                 # Show version information
 ```
 
@@ -95,7 +95,7 @@ go build -o smm cmd/main.go
 ### System
 | Key         | Action                                                     |
 | ----------- | ---------------------------------------------------------- |
-| `p`         | Switch GCP project                                         |
+| `p`         | Switch project                                             |
 | `Esc`       | Refresh / Cancel operation                                 |
 | `Ctrl+C`    | Exit program                                               |
 
@@ -108,9 +108,13 @@ go build -o smm cmd/main.go
 
 ## Authentication
 
-SMM uses existing `gcloud` authentication. Make sure you're authenticated before using the tool.
+SMM uses each provider's existing credentials. Make sure you're authenticated before using the tool.
 
-### Check authentication
+### Google Cloud (`gcp`)
+
+SMM uses existing `gcloud` authentication.
+
+#### Check authentication
 
 ```bash
 gcloud config list
@@ -124,7 +128,7 @@ account = your@email.com
 project = your-gcp-project
 ```
 
-### Check permissions
+#### Check permissions
 
 ```bash
 gcloud secrets list --project=your-gcp-project
@@ -132,17 +136,34 @@ gcloud secrets list --project=your-gcp-project
 
 If you have the necessary permissions, you'll see the project's secret list.
 
-### Required permissions
+#### Required permissions
 
 Your account needs the following IAM roles:
 - `roles/secretmanager.viewer` - To list and read secrets
 - `roles/secretmanager.secretVersionManager` - To create new versions
 
-### Authentication with gcloud
+#### Authentication with gcloud
 If you're not authenticated, you can do so with:
 ```bash
 gcloud auth login
 ```
+
+### AWS (`aws`)
+
+SMM uses the AWS SDK default credential chain: environment variables, `~/.aws/credentials` and `~/.aws/config` (or the project's `profile`), SSO and instance roles.
+
+#### Check authentication and permissions
+
+```bash
+aws sts get-caller-identity
+aws secretsmanager list-secrets --region eu-west-1
+```
+
+#### Required permissions
+
+- Read: `secretsmanager:ListSecrets`, `DescribeSecret`, `ListSecretVersionIds`, `GetSecretValue`
+- Write: `secretsmanager:CreateSecret`, `PutSecretValue`, `DeleteSecret`
+- `kms:Decrypt` (and `kms:GenerateDataKey` to write) for secrets encrypted with a customer managed KMS key
 
 ## Syntax Highlighting
 

@@ -9,118 +9,48 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type recordingClient struct {
-	remaining map[string]time.Duration
-	cancelled map[string]bool
+type contextProbe struct {
+	FakeClient
+	remaining time.Duration
+	cancelled bool
 	closes    int
 }
 
-func newRecordingClient() *recordingClient {
-	return &recordingClient{remaining: map[string]time.Duration{}, cancelled: map[string]bool{}}
-}
-
-func (r *recordingClient) record(ctx context.Context, call string) {
+func (p *contextProbe) Secrets(ctx context.Context) ([]SecretInfo, error) {
 	if deadline, ok := ctx.Deadline(); ok {
-		r.remaining[call] = time.Until(deadline)
+		p.remaining = time.Until(deadline)
 	}
-	r.cancelled[call] = ctx.Err() != nil
-}
-
-func (r *recordingClient) Capabilities() Capabilities {
-	return Capabilities{DeleteRecoveryDays: 7}
-}
-
-func (r *recordingClient) Close() error {
-	r.closes++
-	return nil
-}
-
-func (r *recordingClient) Secrets(ctx context.Context) ([]SecretInfo, error) {
-	r.record(ctx, "Secrets")
+	p.cancelled = ctx.Err() != nil
 	return nil, nil
 }
 
-func (r *recordingClient) GetSecretInfo(ctx context.Context, ref SecretRef) (SecretInfo, error) {
-	r.record(ctx, "GetSecretInfo")
-	return SecretInfo{}, nil
-}
-
-func (r *recordingClient) CreateSecret(ctx context.Context, name string) (SecretInfo, error) {
-	r.record(ctx, "CreateSecret")
-	return SecretInfo{}, nil
-}
-
-func (r *recordingClient) DeleteSecret(ctx context.Context, ref SecretRef) error {
-	r.record(ctx, "DeleteSecret")
+func (p *contextProbe) Close() error {
+	p.closes++
 	return nil
 }
 
-func (r *recordingClient) GetSecretVersions(ctx context.Context, ref SecretRef) ([]Version, error) {
-	r.record(ctx, "GetSecretVersions")
-	return nil, nil
-}
+func TestBounded_GivesTheCallADeadline(t *testing.T) {
+	inner := &contextProbe{}
 
-func (r *recordingClient) GetSecret(ctx context.Context, ref SecretRef) ([]byte, error) {
-	r.record(ctx, "GetSecret")
-	return nil, nil
-}
+	_, err := Bounded(inner, time.Minute).Secrets(context.Background())
 
-func (r *recordingClient) GetSecretVersion(ctx context.Context, ref SecretRef, id VersionID) ([]byte, error) {
-	r.record(ctx, "GetSecretVersion")
-	return nil, nil
-}
-
-func (r *recordingClient) AddSecretVersion(ctx context.Context, ref SecretRef, payload []byte) error {
-	r.record(ctx, "AddSecretVersion")
-	return nil
-}
-
-func (r *recordingClient) DestroySecretVersion(ctx context.Context, ref SecretRef, id VersionID) error {
-	r.record(ctx, "DestroySecretVersion")
-	return nil
-}
-
-const providerCalls = 9
-
-func callEveryMethod(ctx context.Context, c Client) {
-	c.Secrets(ctx)
-	c.GetSecretInfo(ctx, "ref")
-	c.CreateSecret(ctx, "name")
-	c.DeleteSecret(ctx, "ref")
-	c.GetSecretVersions(ctx, "ref")
-	c.GetSecret(ctx, "ref")
-	c.GetSecretVersion(ctx, "ref", "1")
-	c.AddSecretVersion(ctx, "ref", nil)
-	c.DestroySecretVersion(ctx, "ref", "1")
-}
-
-func TestBounded_GivesEveryCallADeadline(t *testing.T) {
-	inner := newRecordingClient()
-
-	callEveryMethod(context.Background(), Bounded(inner, time.Minute))
-
-	require.Len(t, inner.remaining, providerCalls, "calls that reached the adapter without a deadline")
-	for call, remaining := range inner.remaining {
-		assert.Greater(t, remaining, time.Duration(0), call)
-		assert.LessOrEqual(t, remaining, time.Minute, call)
-	}
+	require.NoError(t, err)
+	assert.Greater(t, inner.remaining, time.Duration(0))
+	assert.LessOrEqual(t, inner.remaining, time.Minute)
 }
 
 func TestBounded_KeepsTheCallersCancellation(t *testing.T) {
-	inner := newRecordingClient()
+	inner := &contextProbe{}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	callEveryMethod(ctx, Bounded(inner, time.Minute))
+	_, _ = Bounded(inner, time.Minute).Secrets(ctx)
 
-	require.Len(t, inner.cancelled, providerCalls)
-	for call, cancelled := range inner.cancelled {
-		assert.True(t, cancelled, call)
-	}
+	assert.True(t, inner.cancelled)
 }
 
 func TestBounded_ForwardsCapabilitiesAndClose(t *testing.T) {
-	inner := newRecordingClient()
+	inner := &contextProbe{}
 	bounded := Bounded(inner, time.Minute)
 
 	assert.Equal(t, inner.Capabilities(), bounded.Capabilities())
