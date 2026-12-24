@@ -11,6 +11,14 @@ func init() {
 	Register(config.DefaultProjectType, func(project config.Project) (client.Client, error) {
 		return client.NewGcp(project.GCPProject())
 	}, nil)
+	Register("aws", func(project config.Project) (client.Client, error) {
+		return client.NewAws(project.AWS.Profile, project.AWS.Region)
+	}, func(project config.Project) error {
+		if project.AWS == nil {
+			return fmt.Errorf("aws project %q needs an aws: block", project.ID)
+		}
+		return nil
+	})
 	Register("fake", func(project config.Project) (client.Client, error) {
 		return client.NewFakeClient(project.ID)
 	}, nil)

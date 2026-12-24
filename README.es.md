@@ -162,13 +162,18 @@ Estructura de configuración:
 ```yaml
 projects:                               # Lista de proyectos
   - id: "mi-proyecto-gcp-1"
-    type: "gcp"                         # Proveedor: "gcp" (por defecto), "file" o "fake" (datos de demo)
+    type: "gcp"                         # Proveedor: "gcp" (por defecto), "aws", "file" o "fake" (datos de demo)
   - id: "mi-proyecto-gcp-2"
     type: "gcp"  
   - id: "prod"                          # Nombre visible
     type: "gcp"
     gcp:                                # Opcional; por defecto el proyecto es el id
       project: "mi-proyecto-gcp-prod"
+  - id: "aws-prod"
+    type: "aws"                         # AWS Secrets Manager
+    aws:                                # Obligatorio; basta `aws: {}` si la región y las credenciales vienen del entorno (un `aws:` vacío se rechaza)
+      region: "eu-west-1"               # Opcional si AWS_REGION o el perfil la definen
+      profile: "prod"                   # Opcional; por defecto la cadena de credenciales del SDK
   - id: "env-files"
     type: "file"                        # Cada archivo que coincide es un secreto
     file:
@@ -184,6 +189,7 @@ logPath: "/ruta/al/archivo/log"          # Ruta del archivo de log (opcional)
 
 **Notas:**
 - Los proyectos se añaden automáticamente (como `gcp`) cuando cambias a ellos usando la tecla `p`
+- Proyectos `aws`: borrar un secreto lo programa con una ventana de recuperación de 30 días, no se puede destruir una versión individual, y los cambios hechos fuera de SMM pueden tardar hasta 5 minutos en aparecer en la lista
 - Un `type` desconocido o una entrada inválida se muestra como error en el selector de proyecto
 - El campo `selected` recuerda tu último proyecto usado
 - `logPath` es opcional - déjalo vacío para deshabilitar el logging

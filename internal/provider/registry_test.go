@@ -72,7 +72,7 @@ func TestNewRejectsUnusableEntries(t *testing.T) {
 		wantErr string
 	}{
 		"unknown type":          {config.Project{ID: "demo", Type: "azure"}, `unknown provider type "azure"`},
-		"aws without adapter":   {config.Project{ID: "prod", Type: "aws", AWS: &config.AWSSettings{Region: "eu-west-1"}}, `unknown provider type "aws"`},
+		"aws without settings":  {config.Project{ID: "prod", Type: "aws"}, `aws project "prod" needs an aws: block`},
 		"type left unresolved":  {config.Project{ID: "demo"}, `unknown provider type ""`},
 		"file without settings": {config.Project{ID: "env", Type: "file"}, `file project "env" needs file.paths`},
 		"file without pattern":  {config.Project{ID: "env", Type: "file", File: &config.FileSettings{Paths: []config.FilePattern{{}}}}, `file project "env" has a path without pattern`},

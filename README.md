@@ -162,13 +162,18 @@ Configuration structure:
 ```yaml
 projects:                               # List of projects
   - id: "my-gcp-project-1"
-    type: "gcp"                         # Provider: "gcp" (default), "file" or "fake" (demo data)
+    type: "gcp"                         # Provider: "gcp" (default), "aws", "file" or "fake" (demo data)
   - id: "my-gcp-project-2"  
     type: "gcp"
   - id: "prod"                          # Display name
     type: "gcp"
     gcp:                                # Optional; project defaults to the id
       project: "my-gcp-project-prod"
+  - id: "aws-prod"
+    type: "aws"                         # AWS Secrets Manager
+    aws:                                # Required; `aws: {}` is enough when region and credentials come from the environment (a bare `aws:` is rejected)
+      region: "eu-west-1"               # Optional if AWS_REGION or the profile sets it
+      profile: "prod"                   # Optional; defaults to the SDK credential chain
   - id: "env-files"
     type: "file"                        # Every matching file is a secret
     file:
@@ -184,6 +189,7 @@ logPath: "/path/to/log/file"            # Log file path (optional)
 
 **Notes:**
 - Projects are automatically added (as `gcp`) when you switch to them using the `p` key
+- `aws` projects: deleting a secret schedules it with a 30-day recovery window, a single version cannot be destroyed, and changes made outside SMM can take up to 5 minutes to show in the list
 - An unknown `type` or an invalid entry is reported as an error in the project selector
 - The `selected` field remembers your last used project  
 - `logPath` is optional - leave empty to disable logging
