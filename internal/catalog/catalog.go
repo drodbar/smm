@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"smm/internal/client"
 
@@ -36,15 +37,24 @@ type Catalog struct {
 	secrets []client.SecretInfo
 	listed  bool
 
-	// While a fetch is in flight, the writes it may not reflect, re-applied to
-	// its result so a lagging listing cannot undo them.
+	// Writes the provider's listing may not reflect yet, re-applied to every
+	// fetch so a lagging listing cannot undo them.
 	fetches int
-	created []client.SecretInfo
-	deleted []client.SecretRef
+	recent  []write
+	now     func() time.Time
+}
+
+// write is a create, or a delete when created is nil.
+type write struct {
+	ref     client.SecretRef
+	created *client.SecretInfo
+	// The listing lags a write until the provider's staleness has passed, and
+	// in any case while a fetch that may have started before it is in flight.
+	stale time.Time
 }
 
 func New(p client.Client) *Catalog {
-	return &Catalog{provider: p}
+	return &Catalog{provider: p, now: time.Now}
 }
 
 func (c *Catalog) Secrets(ctx context.Context) ([]client.SecretInfo, error) {
@@ -67,6 +77,7 @@ func (c *Catalog) Secrets(ctx context.Context) ([]client.SecretInfo, error) {
 // calls are not held up by a slow listing.
 func (c *Catalog) Refresh(ctx context.Context) error {
 	c.mu.Lock()
+	c.forgetReflectedWrites()
 	c.fetches++
 	c.mu.Unlock()
 
@@ -75,20 +86,31 @@ func (c *Catalog) Refresh(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err == nil {
-		for _, created := range c.created {
-			secrets = withoutRef(secrets, created.FullPath)
-			secrets = append(secrets, created)
-		}
-		for _, ref := range c.deleted {
-			secrets = withoutRef(secrets, ref)
+		for _, w := range c.recent {
+			if w.created == nil {
+				secrets = withoutRef(secrets, w.ref)
+			} else if !slices.ContainsFunc(secrets, func(secret client.SecretInfo) bool { return secret.FullPath == w.ref }) {
+				secrets = append(secrets, *w.created)
+			}
 		}
 		c.secrets, c.listed = secrets, true
 	}
 	c.fetches--
-	if c.fetches == 0 {
-		c.created, c.deleted = nil, nil
-	}
+	c.forgetReflectedWrites()
 	return err
+}
+
+func (c *Catalog) forgetReflectedWrites() {
+	if c.fetches > 0 {
+		return
+	}
+	now := c.now()
+	c.recent = slices.DeleteFunc(c.recent, func(w write) bool { return !w.stale.After(now) })
+}
+
+func (c *Catalog) remember(ref client.SecretRef, created *client.SecretInfo) {
+	c.recent = slices.DeleteFunc(c.recent, func(w write) bool { return w.ref == ref })
+	c.recent = append(c.recent, write{ref, created, c.now().Add(c.provider.Capabilities().ListingStaleness)})
 }
 
 func withoutRef(secrets []client.SecretInfo, ref client.SecretRef) []client.SecretInfo {
@@ -111,8 +133,8 @@ func (c *Catalog) GetSecretInfo(ctx context.Context, ref client.SecretRef) (clie
 }
 
 // CreateSecret and DeleteSecret patch the listing instead of refetching it:
-// provider listings are eventually consistent (AWS ListSecrets can lag a
-// change by minutes), so a refetch could undo what the user just did.
+// provider listings are eventually consistent (Capabilities.ListingStaleness),
+// so a refetch could undo what the user just did.
 func (c *Catalog) CreateSecret(ctx context.Context, name string) (client.SecretInfo, error) {
 	created, err := c.provider.CreateSecret(ctx, name)
 	if err != nil {
@@ -123,10 +145,7 @@ func (c *Catalog) CreateSecret(ctx context.Context, name string) (client.SecretI
 	if c.listed {
 		c.secrets = append(c.secrets, created)
 	}
-	if c.fetches > 0 {
-		c.deleted = slices.DeleteFunc(c.deleted, func(ref client.SecretRef) bool { return ref == created.FullPath })
-		c.created = append(c.created, created)
-	}
+	c.remember(created.FullPath, &created)
 	return created, nil
 }
 
@@ -137,10 +156,7 @@ func (c *Catalog) DeleteSecret(ctx context.Context, ref client.SecretRef) error 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.secrets = withoutRef(c.secrets, ref)
-	if c.fetches > 0 {
-		c.created = withoutRef(c.created, ref)
-		c.deleted = append(c.deleted, ref)
-	}
+	c.remember(ref, nil)
 	return nil
 }
 

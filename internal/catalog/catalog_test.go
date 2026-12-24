@@ -32,6 +32,11 @@ type fakeProvider struct {
 	mutateErr  error
 	deleteSeen []client.SecretRef
 	infoCalls  int
+	staleness  time.Duration
+}
+
+func (f *fakeProvider) Capabilities() client.Capabilities {
+	return client.Capabilities{ListingStaleness: f.staleness}
 }
 
 var ctx = context.Background()
@@ -300,4 +305,87 @@ func TestWritesDuringAnInFlightFetchSurviveItsLaggingListing(t *testing.T) {
 	require.NoError(t, <-refreshed)
 
 	assert.Equal(t, []string{"b", "c"}, listedNames(t, c))
+}
+
+func laggingCatalog(provider *fakeProvider) (*Catalog, *time.Time) {
+	provider.staleness = 5 * time.Minute
+	c := New(provider)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	c.now = func() time.Time { return now }
+	return c, &now
+}
+
+func TestWritesSurviveRefreshesWhileTheProviderListingIsStale(t *testing.T) {
+	provider := &fakeProvider{listing: []client.SecretInfo{secret("a"), secret("b")}}
+	c, now := laggingCatalog(provider)
+	listedNames(t, c)
+	_, err := c.CreateSecret(ctx, "c")
+	require.NoError(t, err)
+	require.NoError(t, c.DeleteSecret(ctx, "ref/a"))
+
+	*now = now.Add(4 * time.Minute)
+	require.NoError(t, c.Refresh(ctx))
+	require.NoError(t, c.Refresh(ctx))
+
+	assert.Equal(t, []string{"b", "c"}, listedNames(t, c))
+}
+
+func TestTheProviderListingIsTrustedAgainOnceItsStalenessHasPassed(t *testing.T) {
+	provider := &fakeProvider{listing: []client.SecretInfo{secret("a"), secret("b")}}
+	c, now := laggingCatalog(provider)
+	listedNames(t, c)
+	_, err := c.CreateSecret(ctx, "c")
+	require.NoError(t, err)
+	require.NoError(t, c.DeleteSecret(ctx, "ref/a"))
+
+	*now = now.Add(5 * time.Minute)
+	require.NoError(t, c.Refresh(ctx))
+
+	assert.Equal(t, []string{"a", "b"}, listedNames(t, c), "a restored and c deleted elsewhere must show")
+}
+
+func TestAStaleWriteYieldsToTheListingOnceItCatchesUp(t *testing.T) {
+	provider := &fakeProvider{listing: []client.SecretInfo{secret("a")}}
+	c, _ := laggingCatalog(provider)
+	listedNames(t, c)
+	_, err := c.CreateSecret(ctx, "b")
+	require.NoError(t, err)
+
+	caughtUp := secret("b")
+	caughtUp.CreateTime = time.Unix(1, 0)
+	provider.listing = []client.SecretInfo{caughtUp, secret("a")}
+	require.NoError(t, c.Refresh(ctx))
+
+	secrets, err := c.Secrets(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []client.SecretInfo{caughtUp, secret("a")}, secrets)
+}
+
+func TestTheLatestWriteToARefWinsWhileStale(t *testing.T) {
+	provider := &fakeProvider{listing: []client.SecretInfo{secret("a")}}
+	c, _ := laggingCatalog(provider)
+	listedNames(t, c)
+
+	require.NoError(t, c.DeleteSecret(ctx, "ref/a"))
+	_, err := c.CreateSecret(ctx, "a")
+	require.NoError(t, err)
+	_, err = c.CreateSecret(ctx, "b")
+	require.NoError(t, err)
+	require.NoError(t, c.DeleteSecret(ctx, "ref/b"))
+	require.NoError(t, c.Refresh(ctx))
+
+	assert.Equal(t, []string{"a"}, listedNames(t, c))
+}
+
+func TestAReadYourWritesProviderIsNotSecondGuessed(t *testing.T) {
+	provider := &fakeProvider{listing: []client.SecretInfo{secret("a")}}
+	c := New(provider)
+	listedNames(t, c)
+	_, err := c.CreateSecret(ctx, "b")
+	require.NoError(t, err)
+	require.NoError(t, c.DeleteSecret(ctx, "ref/a"))
+
+	require.NoError(t, c.Refresh(ctx))
+
+	assert.Equal(t, []string{"a"}, listedNames(t, c))
 }
