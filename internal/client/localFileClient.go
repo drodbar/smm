@@ -361,7 +361,7 @@ func (l *LocalFileClient) createSecretInfoWithConfig(filePath string, pathConfig
 
 	return SecretInfo{
 		Name:        secretName,
-		FullPath:    filePath,
+		FullPath:    SecretRef(filePath),
 		CreateTime:  fileInfo.ModTime(), // Use modification time as creation time
 		Labels:      labels,
 		Annotations: annotations,
@@ -376,7 +376,7 @@ func (l *LocalFileClient) Secrets() ([]SecretInfo, error) {
 
 // GetSecret reads and returns the contents of the specified file
 // As per the plan, this returns the current version of the file
-func (l *LocalFileClient) GetSecret(secretName string) ([]byte, error) {
+func (l *LocalFileClient) GetSecret(secretName SecretRef) ([]byte, error) {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
 		return nil, err
@@ -387,17 +387,17 @@ func (l *LocalFileClient) GetSecret(secretName string) ([]byte, error) {
 		return nil, fmt.Errorf("failed to read file %s: %w", filePath, err)
 	}
 
-	log.Debug().Str("secret", secretName).Str("path", filePath).
+	log.Debug().Str("secret", string(secretName)).Str("path", filePath).
 		Int("size", len(content)).Msg("Secret content retrieved")
 
 	return content, nil
 }
 
 // GetSecretInfo returns detailed information about a specific secret/file
-func (l *LocalFileClient) GetSecretInfo(fullPath string) (SecretInfo, error) {
+func (l *LocalFileClient) GetSecretInfo(fullPath SecretRef) (SecretInfo, error) {
 	// If fullPath is actually a file path, return its info directly
-	if _, err := os.Stat(fullPath); err == nil {
-		return l.createSecretInfo(fullPath)
+	if _, err := os.Stat(string(fullPath)); err == nil {
+		return l.createSecretInfo(string(fullPath))
 	}
 
 	// Otherwise, search in discovered files
@@ -407,7 +407,7 @@ func (l *LocalFileClient) GetSecretInfo(fullPath string) (SecretInfo, error) {
 	}
 
 	for _, info := range secrets {
-		if info.FullPath == fullPath || info.Name == fullPath {
+		if info.FullPath == fullPath || info.Name == string(fullPath) {
 			return info, nil
 		}
 	}
@@ -417,7 +417,7 @@ func (l *LocalFileClient) GetSecretInfo(fullPath string) (SecretInfo, error) {
 
 // GetSecretVersions returns version information for a secret
 // As per the plan, local files only have one version (the current one)
-func (l *LocalFileClient) GetSecretVersions(secretName string) ([]Version, error) {
+func (l *LocalFileClient) GetSecretVersions(secretName SecretRef) ([]Version, error) {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
 		return nil, err
@@ -430,10 +430,9 @@ func (l *LocalFileClient) GetSecretVersions(secretName string) ([]Version, error
 
 	// Local files only have one version - the current one
 	version := Version{
-		Name:      fmt.Sprintf("%s-current", secretName),
+		ID:        "1",
+		Current:   true,
 		State:     "enabled",
-		Version:   1, // Always version 1 for local files
-		FullPath:  filePath,
 		CreatedAt: fileInfo.ModTime(),
 	}
 
@@ -442,9 +441,12 @@ func (l *LocalFileClient) GetSecretVersions(secretName string) ([]Version, error
 
 // GetSecretVersion returns the content of a specific version of a secret
 // Since local files don't have historical versions, this always returns the current content
-func (l *LocalFileClient) GetSecretVersion(secretName, version string) ([]byte, error) {
+func (l *LocalFileClient) GetSecretVersion(secretName SecretRef, version VersionID) ([]byte, error) {
+	if version == "" {
+		return nil, errEmptyVersionID
+	}
 	// For local files, any version request returns the current content
-	log.Debug().Str("secret", secretName).Str("version", version).
+	log.Debug().Str("secret", string(secretName)).Str("version", string(version)).
 		Msg("Returning current version (local files don't support historical versions)")
 
 	return l.GetSecret(secretName)
@@ -480,7 +482,7 @@ func (l *LocalFileClient) CreateSecret(name string) error {
 
 // AddSecretVersion creates a new version of a secret by overwriting the file
 // Since local files don't support versioning, this overwrites the existing file
-func (l *LocalFileClient) AddSecretVersion(secretName string, payload []byte) error {
+func (l *LocalFileClient) AddSecretVersion(secretName SecretRef, payload []byte) error {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
 		return fmt.Errorf("secret not found for update: %w", err)
@@ -508,7 +510,7 @@ func (l *LocalFileClient) AddSecretVersion(secretName string, payload []byte) er
 		return fmt.Errorf("failed to write file %s: %w", filePath, err)
 	}
 
-	log.Info().Str("secret", secretName).Str("path", filePath).
+	log.Info().Str("secret", string(secretName)).Str("path", filePath).
 		Int("size", len(payload)).Msg("Secret version added (file overwritten)")
 
 	return nil
@@ -532,9 +534,9 @@ func (l *LocalFileClient) SearchInSecrets(query string) ([]SecretInfo, error) {
 		}
 
 		// Search in file content
-		content, err := os.ReadFile(secretInfo.FullPath)
+		content, err := os.ReadFile(string(secretInfo.FullPath))
 		if err != nil {
-			log.Debug().Err(err).Str("file", secretInfo.FullPath).Msg("Failed to read file for search")
+			log.Debug().Err(err).Str("file", string(secretInfo.FullPath)).Msg("Failed to read file for search")
 			continue
 		}
 
@@ -548,7 +550,7 @@ func (l *LocalFileClient) SearchInSecrets(query string) ([]SecretInfo, error) {
 }
 
 // findSecretPath finds the full file path for a given secret name
-func (l *LocalFileClient) DeleteSecret(name string) error {
+func (l *LocalFileClient) DeleteSecret(name SecretRef) error {
 	filePath, err := l.findSecretPath(name)
 	if err != nil {
 		return fmt.Errorf("secret not found for deletion: %w", err)
@@ -558,15 +560,15 @@ func (l *LocalFileClient) DeleteSecret(name string) error {
 		return fmt.Errorf("failed to delete file %s: %w", filePath, err)
 	}
 
-	log.Info().Str("secret", name).Str("path", filePath).Msg("Secret file deleted")
+	log.Info().Str("secret", string(name)).Str("path", filePath).Msg("Secret file deleted")
 	return nil
 }
 
-func (l *LocalFileClient) DestroySecretVersion(name string, version int) error {
+func (l *LocalFileClient) DestroySecretVersion(name SecretRef, version VersionID) error {
 	return fmt.Errorf("version deletion not supported for local file client")
 }
 
-func (l *LocalFileClient) findSecretPath(secretName string) (string, error) {
+func (l *LocalFileClient) findSecretPath(secretName SecretRef) (string, error) {
 	secrets, err := l.scanFiles()
 	if err != nil {
 		return "", fmt.Errorf("failed to scan files: %w", err)
@@ -575,14 +577,14 @@ func (l *LocalFileClient) findSecretPath(secretName string) (string, error) {
 	// Look for exact name match first
 	for _, info := range secrets {
 		if info.FullPath == secretName {
-			return info.FullPath, nil
+			return string(info.FullPath), nil
 		}
 	}
 
 	// Look for partial name match (useful for files with extensions)
 	for _, info := range secrets {
-		if strings.Contains(info.Name, secretName) {
-			return info.FullPath, nil
+		if strings.Contains(info.Name, string(secretName)) {
+			return string(info.FullPath), nil
 		}
 	}
 

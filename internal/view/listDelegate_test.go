@@ -21,7 +21,7 @@ type ListDelegateTestSuite struct {
 func (suite *ListDelegateTestSuite) SetupTest() {
 	suite.delegate = NewListDelegate()
 	suite.listModel = list.New([]list.Item{}, suite.delegate, 80, 24)
-	suite.testSecret = NewSecret("test-secret", "projects/test/secrets/test-secret", "current", 1, time.Now())
+	suite.testSecret = NewSecret("test-secret", "projects/test/secrets/test-secret", "current", "1", time.Now())
 }
 
 func TestListDelegateSuite(t *testing.T) {
@@ -63,7 +63,7 @@ func (suite *ListDelegateTestSuite) TestUpdate() {
 
 func (suite *ListDelegateTestSuite) TestRender_CurrentSecret() {
 	t := suite.T()
-	currentSecret := NewSecret("current-secret", "path", "current", 1, time.Now())
+	currentSecret := NewSecret("current-secret", "path", "current", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{currentSecret})
 	var output strings.Builder
 
@@ -76,7 +76,7 @@ func (suite *ListDelegateTestSuite) TestRender_CurrentSecret() {
 
 func (suite *ListDelegateTestSuite) TestRender_VersionSecret_FirstVersion() {
 	t := suite.T()
-	versionSecret := NewSecret("1", "path", "version", 1, time.Now())
+	versionSecret := NewSecret("1", "path", "version", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{versionSecret})
 	var output strings.Builder
 
@@ -91,7 +91,7 @@ func (suite *ListDelegateTestSuite) TestRender_VersionSecret_FirstVersion() {
 
 func (suite *ListDelegateTestSuite) TestRender_VersionSecret_OtherVersion() {
 	t := suite.T()
-	versionSecret := NewSecret("2", "path", "version", 2, time.Now())
+	versionSecret := NewSecret("2", "path", "version", "2", time.Now())
 	suite.listModel.SetItems([]list.Item{versionSecret})
 	var output strings.Builder
 
@@ -106,7 +106,7 @@ func (suite *ListDelegateTestSuite) TestRender_VersionSecret_OtherVersion() {
 
 func (suite *ListDelegateTestSuite) TestRender_SelectedItem() {
 	t := suite.T()
-	secret := NewSecret("selected-secret", "path", "current", 1, time.Now())
+	secret := NewSecret("selected-secret", "path", "current", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{secret})
 	suite.listModel.Select(0) // Select the first (and only) item
 	var output strings.Builder
@@ -120,8 +120,8 @@ func (suite *ListDelegateTestSuite) TestRender_SelectedItem() {
 
 func (suite *ListDelegateTestSuite) TestRender_UnselectedItem() {
 	t := suite.T()
-	secret1 := NewSecret("unselected-secret", "path", "current", 1, time.Now())
-	secret2 := NewSecret("selected-secret", "path", "current", 1, time.Now())
+	secret1 := NewSecret("unselected-secret", "path", "current", "1", time.Now())
+	secret2 := NewSecret("selected-secret", "path", "current", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{secret1, secret2})
 	suite.listModel.Select(1) // Select the second item, so first is unselected
 	var output strings.Builder
@@ -136,7 +136,7 @@ func (suite *ListDelegateTestSuite) TestRender_UnselectedItem() {
 func (suite *ListDelegateTestSuite) TestRender_LongTitle() {
 	t := suite.T()
 	longTitle := "this-is-a-very-long-secret-name-that-should-be-truncated-because-it-exceeds-the-available-width"
-	longSecret := NewSecret(longTitle, "path", "current", 1, time.Now())
+	longSecret := NewSecret(longTitle, "path", "current", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{longSecret})
 	var output strings.Builder
 
@@ -150,8 +150,8 @@ func (suite *ListDelegateTestSuite) TestRender_LongTitle() {
 
 func (suite *ListDelegateTestSuite) TestRender_MultipleItems() {
 	t := suite.T()
-	secret1 := NewSecret("secret-one", "path1", "current", 1, time.Now())
-	secret2 := NewSecret("secret-two", "path2", "current", 1, time.Now())
+	secret1 := NewSecret("secret-one", "path1", "current", "1", time.Now())
+	secret2 := NewSecret("secret-two", "path2", "current", "1", time.Now())
 	suite.listModel.SetItems([]list.Item{secret1, secret2})
 	var output1, output2 strings.Builder
 
@@ -172,7 +172,7 @@ func (suite *ListDelegateTestSuite) TestRender_MultipleItems() {
 func (suite *ListDelegateTestSuite) TestRender_EmptyModel() {
 	t := suite.T()
 	emptyModel := list.New([]list.Item{}, suite.delegate, 80, 24)
-	secret := NewSecret("test-secret", "path", "current", 1, time.Now())
+	secret := NewSecret("test-secret", "path", "current", "1", time.Now())
 	var output strings.Builder
 
 	suite.delegate.Render(&output, emptyModel, 0, secret)
@@ -189,7 +189,7 @@ func TestEllipsisConstant(t *testing.T) {
 func (suite *ListDelegateTestSuite) TestRender_VersionWithCustomTime() {
 	t := suite.T()
 	customTime := time.Date(2023, 12, 25, 15, 30, 45, 0, time.UTC)
-	versionSecret := NewSecret("3", "path", "version", 3, customTime)
+	versionSecret := NewSecret("3", "path", "version", "3", customTime)
 	suite.listModel.SetItems([]list.Item{versionSecret})
 	var output strings.Builder
 
@@ -204,7 +204,7 @@ func (suite *ListDelegateTestSuite) TestRender_VersionWithCustomTime() {
 func (suite *ListDelegateTestSuite) TestRender_NarrowWidth() {
 	t := suite.T()
 	narrowModel := list.New([]list.Item{}, suite.delegate, 20, 24)
-	longSecret := NewSecret("very-long-secret-name", "path", "current", 1, time.Now())
+	longSecret := NewSecret("very-long-secret-name", "path", "current", "1", time.Now())
 	narrowModel.SetItems([]list.Item{longSecret})
 	var output strings.Builder
 

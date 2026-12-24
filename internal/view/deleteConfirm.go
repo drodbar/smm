@@ -1,6 +1,7 @@
 package view
 
 import (
+	"smm/internal/client"
 	"smm/internal/ui"
 	"strings"
 
@@ -16,9 +17,9 @@ const (
 )
 
 type DeleteConfirmMsg struct {
-	FullPath string
+	FullPath client.SecretRef
 	Type     DeleteConfirmType
-	Version  int
+	Version  client.VersionID
 }
 
 type DeleteConfirm struct {
@@ -35,7 +36,7 @@ const (
 	focusDelete
 )
 
-func NewDeleteSecretConfirm(secretName string, fullPath string) *DeleteConfirm {
+func NewDeleteSecretConfirm(secretName string, fullPath client.SecretRef) *DeleteConfirm {
 	return &DeleteConfirm{
 		title:   "Delete Secret?",
 		message: secretName,
@@ -46,7 +47,7 @@ func NewDeleteSecretConfirm(secretName string, fullPath string) *DeleteConfirm {
 	}
 }
 
-func NewDeleteVersionConfirm(secretName string, fullPath string, version int) *DeleteConfirm {
+func NewDeleteVersionConfirm(secretName string, fullPath client.SecretRef, version client.VersionID) *DeleteConfirm {
 	return &DeleteConfirm{
 		title:   "Delete Version",
 		message: secretName,

@@ -4,6 +4,7 @@ import (
 	"smm/internal/client"
 	"smm/internal/config"
 	"smm/internal/page"
+	"smm/internal/provider"
 	"smm/internal/view"
 
 	tea "charm.land/bubbletea/v2"
@@ -33,7 +34,9 @@ func (m *Model) Init() tea.Cmd {
 	err := m.setProjectId(m.ProjectId)
 	m.initialize()
 
-	if m.ProjectId == "" || err != nil {
+	if err != nil {
+		m.page.Update(view.ShowProjectSelectMsg{TextAlert: err.Error()})
+	} else if m.ProjectId == "" {
 		m.page.Update(tea.KeyPressMsg{Text: "p"})
 	}
 
@@ -49,7 +52,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.initialize()
 
 		if err != nil {
-			m.page.Update(view.ShowProjectSelectMsg{TextAlert: "Error setting project ID"})
+			m.page.Update(view.ShowProjectSelectMsg{TextAlert: err.Error()})
 		}
 		return m, nil
 	case tea.WindowSizeMsg:
@@ -93,25 +96,21 @@ func (m *Model) View() tea.View {
 }
 
 func (m *Model) setProjectId(projectId string) error {
-	m.ProjectId = projectId
 	if projectId == "" {
+		m.ProjectId = projectId
 		return nil
 	}
 
-	projectType := config.GetTypeByProjectId(projectId)
-	if projectType == "gcp" {
-		gcp, err := client.NewGcp(projectId)
-		if err != nil {
-			return err
-		}
-		m.gcp = gcp
-	} else {
-		fc, err := client.NewFakeClient(projectId)
-		if err != nil {
-			return err
-		}
-		m.gcp = fc
+	project, err := config.GetProject(projectId)
+	if err != nil {
+		return err
 	}
+	newClient, err := provider.New(project)
+	if err != nil {
+		return err
+	}
+	m.gcp = newClient
+	m.ProjectId = projectId
 
 	return nil
 }

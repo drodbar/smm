@@ -160,17 +160,24 @@ La aplicación almacena su configuración en `~/.config/smm/config.yaml`. **El a
 Estructura de configuración:
 
 ```yaml
-projects:                               # Lista de proyectos GCP
+projects:                               # Lista de proyectos
   - id: "mi-proyecto-gcp-1"
-    type: "gcp"
+    type: "gcp"                         # Proveedor: "gcp" (por defecto) o "fake" (datos de demo)
   - id: "mi-proyecto-gcp-2"
     type: "gcp"  
+  - id: "prod"                          # Nombre visible
+    type: "gcp"
+    gcp:                                # Opcional; por defecto el proyecto es el id
+      project: "mi-proyecto-gcp-prod"
+  - id: "demo"
+    type: "fake"
 selected: "mi-proyecto-gcp-1"            # Proyecto actualmente seleccionado
 logPath: "/ruta/al/archivo/log"          # Ruta del archivo de log (opcional)
 ```
 
 **Notas:**
-- Los proyectos se añaden automáticamente cuando cambias a ellos usando la tecla `p`
+- Los proyectos se añaden automáticamente (como `gcp`) cuando cambias a ellos usando la tecla `p`
+- Un `type` desconocido o una entrada inválida se muestra como error en el selector de proyecto
 - El campo `selected` recuerda tu último proyecto usado
 - `logPath` es opcional - déjalo vacío para deshabilitar el logging
 

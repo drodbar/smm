@@ -17,18 +17,18 @@ import (
 
 type Secret struct {
 	title       string
-	fullPath    string
+	fullPath    client.SecretRef
 	description string
 	index       int
 	secretType  string
-	version     int
+	version     client.VersionID
 	related     *Secret
 	createdAt   time.Time
 }
 
 type ResizeMessage struct{}
 
-func NewSecret(title, fullPath, secretType string, version int, createdAt time.Time) Secret {
+func NewSecret(title string, fullPath client.SecretRef, secretType string, version client.VersionID, createdAt time.Time) Secret {
 	return Secret{title: title, fullPath: fullPath, description: "test", secretType: secretType, version: version, createdAt: createdAt}
 }
 
@@ -47,7 +47,7 @@ func (t Secret) Description() string {
 	return t.description
 }
 
-func (t Secret) FullPath() string {
+func (t Secret) FullPath() client.SecretRef {
 	return t.fullPath
 }
 
@@ -59,7 +59,7 @@ func (t Secret) Type() string {
 	return t.secretType
 }
 
-func (t Secret) Version() int {
+func (t Secret) Version() client.VersionID {
 	return t.version
 }
 
@@ -115,7 +115,7 @@ func NewSecretsList(width, height int, gcp client.Client) SecretsList {
 			log.Error().Err(err).Msg("failed to fetch secrets")
 		} else {
 			for _, secretInfo := range secretInfos {
-				secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", 0, secretInfo.CreateTime))
+				secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 			}
 		}
 	}
@@ -139,7 +139,7 @@ func (sl *SecretsList) SelectedItem() Secret {
 func (sl *SecretsList) SetItems(myList list.Model, gcpSecrets []string) {
 	var secretList []list.Item
 	for _, secret := range gcpSecrets {
-		secretList = append(secretList, NewSecret(filepath.Base(secret), secret, "current", 0, time.Now()))
+		secretList = append(secretList, NewSecret(filepath.Base(secret), client.SecretRef(secret), "current", "", time.Now()))
 	}
 
 	myList.SetItems(secretList)
@@ -274,7 +274,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 			return
 		}
 		for _, secretInfo := range secretInfos {
-			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", 0, secretInfo.CreateTime))
+			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
 	} else {
 		searchResults, err := gcp.SearchInSecrets(query)
@@ -283,7 +283,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 			return
 		}
 		for _, secretInfo := range searchResults {
-			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", 0, secretInfo.CreateTime))
+			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
 	}
 

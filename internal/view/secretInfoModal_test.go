@@ -31,7 +31,7 @@ func (suite *SecretInfoModalTestSuite) SetupTest() {
 			"owner":       "test-user",
 		},
 	}
-	suite.testSecret = NewSecret("test-secret", "projects/test-project/secrets/test-secret", "current", 1, time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
+	suite.testSecret = NewSecret("test-secret", "projects/test-project/secrets/test-secret", "current", "1", time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
 	suite.modal = NewSecretInfoModal(suite.secretInfo, suite.testSecret)
 }
 
@@ -41,7 +41,7 @@ func TestSecretInfoModalSuite(t *testing.T) {
 
 func (suite *SecretInfoModalTestSuite) TestNewSecretInfoModal() {
 	t := suite.T()
-	testSecret := NewSecret("test-secret", "projects/test-project/secrets/test-secret", "current", 1, time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
+	testSecret := NewSecret("test-secret", "projects/test-project/secrets/test-secret", "current", "1", time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
 	modal := NewSecretInfoModal(suite.secretInfo, testSecret)
 
 	assert.NotNil(t, modal)
@@ -118,7 +118,7 @@ func (suite *SecretInfoModalTestSuite) TestViewWithEmptyLabelsAndAnnotations() {
 		Annotations: map[string]string{},
 	}
 
-	testSecret := NewSecret("empty-secret", "projects/test-project/secrets/empty-secret", "current", 1, time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
+	testSecret := NewSecret("empty-secret", "projects/test-project/secrets/empty-secret", "current", "1", time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
 	modal := NewSecretInfoModal(emptySecretInfo, testSecret)
 	view := modal.View()
 
@@ -141,7 +141,7 @@ func (suite *SecretInfoModalTestSuite) TestViewAgeDisplay() {
 		Annotations: map[string]string{},
 	}
 
-	testSecretRecent := NewSecret("recent-secret", "projects/test-project/secrets/recent-secret", "current", 1, now.Add(-30*time.Minute))
+	testSecretRecent := NewSecret("recent-secret", "projects/test-project/secrets/recent-secret", "current", "1", now.Add(-30*time.Minute))
 	modal := NewSecretInfoModal(recentSecret, testSecretRecent)
 	view := modal.View()
 	assert.Contains(t, view, "minutes ago")
@@ -155,7 +155,7 @@ func (suite *SecretInfoModalTestSuite) TestViewAgeDisplay() {
 		Annotations: map[string]string{},
 	}
 
-	testSecretOld := NewSecret("old-secret", "projects/test-project/secrets/old-secret", "current", 1, now.Add(-5*24*time.Hour))
+	testSecretOld := NewSecret("old-secret", "projects/test-project/secrets/old-secret", "current", "1", now.Add(-5*24*time.Hour))
 	modal = NewSecretInfoModal(oldSecret, testSecretOld)
 	view = modal.View()
 	assert.Contains(t, view, "5 days ago")
@@ -166,7 +166,7 @@ func TestSecretInfoModalImplementsModal(t *testing.T) {
 		Name:     "test",
 		FullPath: "projects/test/secrets/test",
 	}
-	testSecret := NewSecret("test", "projects/test/secrets/test", "current", 1, time.Now())
+	testSecret := NewSecret("test", "projects/test/secrets/test", "current", "1", time.Now())
 	modal := NewSecretInfoModal(secretInfo, testSecret)
 
 	// Ensure it implements the Modal interface

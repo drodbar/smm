@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"smm/internal/braceexpand"
 	"smm/internal/client"
 	"smm/internal/config"
 	"smm/internal/editor"
 	"smm/internal/ui"
 	"smm/internal/view"
-	"strconv"
 
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
@@ -38,9 +38,9 @@ type secretsComponents struct {
 }
 
 type RestoreSecretMsg struct {
-	FullPath string
+	FullPath client.SecretRef
 	Title    string
-	Version  int
+	Version  client.VersionID
 }
 
 func (S CurrentSecret) Name() string {
@@ -186,15 +186,9 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			newVersionMessage := msg.Msg.(editor.EditFinishedMsg)
 			log.Info().Msgf("Confirmation result in secrets: %v", msg.Result)
 			if msg.Result {
-				var title string
-				if newVersionMessage.CurrentSecret.Type() == "version" {
-					title = newVersionMessage.CurrentSecret.Related().Title()
-				} else {
-					title = newVersionMessage.CurrentSecret.Title()
-				}
-				log.Info().Msg("Creating new secret")
-				log.Info().Msgf("Creating new secret based on %v", title)
-				err := s.gcp.AddSecretVersion(title, newVersionMessage.SecretData)
+				ref := newVersionMessage.CurrentSecret.FullPath()
+				log.Info().Msgf("Creating new secret based on %v", ref)
+				err := s.gcp.AddSecretVersion(ref, newVersionMessage.SecretData)
 				if err != nil {
 					log.Error().Msgf("Error creating new secret: %v", err)
 				}
@@ -205,14 +199,14 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			restoreMessage := msg.Msg.(RestoreSecretMsg)
 			if msg.Result {
 				log.Info().Msgf("Restoring secret %v version %v", restoreMessage.Title, restoreMessage.Version)
-				secretData, err := s.gcp.GetSecretVersion(restoreMessage.FullPath, strconv.Itoa(restoreMessage.Version))
+				secretData, err := s.gcp.GetSecretVersion(restoreMessage.FullPath, restoreMessage.Version)
 				if err != nil {
 					log.Error().Err(err).Msg("Error getting secret version for restore")
 					s.components.toast.SetText("Error getting secret version")
 					return nil
 				}
 				log.Info().Msg("Restoring secret")
-				err = s.gcp.AddSecretVersion(restoreMessage.Title, secretData)
+				err = s.gcp.AddSecretVersion(restoreMessage.FullPath, secretData)
 				if err != nil {
 					log.Error().Msgf("Error creating new secret: %v", err)
 					s.components.toast.SetText("Error restoring secret")
@@ -273,27 +267,17 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					}
 					defer f.Close()
 
-					secretName := s.components.list.SelectedItem().FullPath()
-
-					var secretData string
-					if s.components.list.SelectedItem().Type() == "version" {
-						version := s.components.list.SelectedItem().Version()
-						data, err := s.gcp.GetSecretVersion(secretName, strconv.Itoa(version))
-						if err != nil {
-							log.Error().Err(err).Msg("Error getting secret version")
-							s.components.toast.SetText("No content to edit")
-							return nil
-						}
-						secretData = string(data)
-					} else {
-						data, err := s.gcp.GetSecret(secretName)
-						if err != nil {
-							log.Error().Err(err).Msg("Error getting secret, starting with empty content")
-							secretData = ""
-						} else {
-							secretData = string(data)
-						}
+					selected := s.components.list.SelectedItem()
+					data, err := s.readSecret(selected)
+					if err != nil && selected.Type() == "version" {
+						log.Error().Err(err).Msg("Error getting secret version")
+						s.components.toast.SetText("No content to edit")
+						return nil
 					}
+					if err != nil {
+						log.Error().Err(err).Msg("Error getting secret, starting with empty content")
+					}
+					secretData := string(data)
 
 					_, err = f.WriteString(secretData)
 					if err != nil {
@@ -337,10 +321,11 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 									s.components.toast.SetText("Error getting secret versions")
 									return nil
 								}
-								versions = versions[1:]
+								versions = slices.DeleteFunc(versions, func(v client.Version) bool { return v.Current })
+								slices.SortStableFunc(versions, func(a, b client.Version) int { return b.CreatedAt.Compare(a.CreatedAt) })
 								s.components.toast.SetText(fmt.Sprintf("Secret has %v versions", len(versions)))
 								for i, version := range versions {
-									secret := view.NewSecret(strconv.Itoa(version.Version), version.FullPath, "version", version.Version, version.CreatedAt)
+									secret := view.NewSecret(string(version.ID), selected.FullPath(), "version", version.ID, version.CreatedAt)
 									secret.SetRelated(&selected)
 									cmd = s.components.list.InsertItem(s.components.list.RealIndex()+1+i, secret)
 								}
@@ -515,22 +500,12 @@ func (s *Secrets) showSecret() tea.Cmd {
 		var text string
 		var rawText string
 		text = "loading"
-		if selected.Type() == "version" {
-			versionSecret, err := s.gcp.GetSecretVersion(selected.FullPath(), strconv.Itoa(selected.Version()))
-			if err != nil {
-				text = "Secret has no content yet"
-			} else {
-				text = ui.SyntaxHighlight(versionSecret)
-				rawText = string(versionSecret)
-			}
+		secretData, err := s.readSecret(selected)
+		if err != nil {
+			text = "Secret has no content yet"
 		} else {
-			secretData, err := s.gcp.GetSecret(selected.FullPath())
-			if err != nil {
-				text = "Secret has no content yet"
-			} else {
-				text = ui.SyntaxHighlight(secretData)
-				rawText = string(secretData)
-			}
+			text = ui.SyntaxHighlight(secretData)
+			rawText = string(secretData)
 		}
 		return SecretLoadedMsg{
 			Secret:  selected,
@@ -539,6 +514,13 @@ func (s *Secrets) showSecret() tea.Cmd {
 		}
 	}
 
+}
+
+func (s *Secrets) readSecret(item view.Secret) ([]byte, error) {
+	if item.Type() == "version" {
+		return s.gcp.GetSecretVersion(item.FullPath(), item.Version())
+	}
+	return s.gcp.GetSecret(item.FullPath())
 }
 
 func NewSecrets(gcp client.Client, selected int) *Secrets {

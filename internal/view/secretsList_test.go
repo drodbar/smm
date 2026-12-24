@@ -36,9 +36,9 @@ func TestSecretsListSuite(t *testing.T) {
 func (suite *SecretsListTestSuite) TestNewSecret() {
 	t := suite.T()
 	title := "test-secret"
-	fullPath := "projects/test/secrets/test-secret"
+	fullPath := client.SecretRef("projects/test/secrets/test-secret")
 	secretType := "current"
-	version := 1
+	version := client.VersionID("1")
 	createdAt := time.Now()
 
 	secret := NewSecret(title, fullPath, secretType, version, createdAt)
@@ -55,7 +55,7 @@ func (suite *SecretsListTestSuite) TestNewSecret() {
 
 func (suite *SecretsListTestSuite) TestSecretFilterValue_Current() {
 	t := suite.T()
-	secret := NewSecret("test-secret", "path", "current", 1, time.Now())
+	secret := NewSecret("test-secret", "path", "current", "1", time.Now())
 
 	filterValue := secret.FilterValue()
 
@@ -64,8 +64,8 @@ func (suite *SecretsListTestSuite) TestSecretFilterValue_Current() {
 
 func (suite *SecretsListTestSuite) TestSecretFilterValue_Version() {
 	t := suite.T()
-	related := NewSecret("related-secret", "path", "current", 1, time.Now())
-	secret := NewSecret("test-secret", "path", "version", 1, time.Now())
+	related := NewSecret("related-secret", "path", "current", "1", time.Now())
+	secret := NewSecret("test-secret", "path", "version", "1", time.Now())
 	secret.SetRelated(&related)
 
 	filterValue := secret.FilterValue()
@@ -76,9 +76,9 @@ func (suite *SecretsListTestSuite) TestSecretFilterValue_Version() {
 func (suite *SecretsListTestSuite) TestSecretMethods() {
 	t := suite.T()
 	title := "test-secret"
-	fullPath := "projects/test/secrets/test-secret"
+	fullPath := client.SecretRef("projects/test/secrets/test-secret")
 	secretType := "current"
-	version := 1
+	version := client.VersionID("1")
 	createdAt := time.Now()
 
 	secret := NewSecret(title, fullPath, secretType, version, createdAt)
@@ -95,7 +95,7 @@ func (suite *SecretsListTestSuite) TestSecretMethods() {
 
 func (suite *SecretsListTestSuite) TestSecretSetIndex() {
 	t := suite.T()
-	secret := NewSecret("test", "path", "current", 1, time.Now())
+	secret := NewSecret("test", "path", "current", "1", time.Now())
 	newIndex := 5
 
 	secret.SetIndex(newIndex)
@@ -105,8 +105,8 @@ func (suite *SecretsListTestSuite) TestSecretSetIndex() {
 
 func (suite *SecretsListTestSuite) TestSecretSetRelated() {
 	t := suite.T()
-	secret := NewSecret("test", "path", "current", 1, time.Now())
-	related := NewSecret("related", "path", "current", 1, time.Now())
+	secret := NewSecret("test", "path", "current", "1", time.Now())
+	related := NewSecret("related", "path", "current", "1", time.Now())
 
 	secret.SetRelated(&related)
 
@@ -115,7 +115,7 @@ func (suite *SecretsListTestSuite) TestSecretSetRelated() {
 
 func (suite *SecretsListTestSuite) TestSecretHash() {
 	t := suite.T()
-	secret := NewSecret("test-secret", "path", "current", 1, time.Now())
+	secret := NewSecret("test-secret", "path", "current", "1", time.Now())
 
 	hash := secret.Hash()
 
@@ -240,7 +240,7 @@ func (suite *SecretsListTestSuite) TestUpdate_EscapeKey() {
 }
 
 func (suite *SecretsListTestSuite) TestInsertItem() {
-	secret := NewSecret("new-secret", "path", "current", 1, time.Now())
+	secret := NewSecret("new-secret", "path", "current", "1", time.Now())
 
 	cmd := suite.secretsList.InsertItem(0, secret)
 
@@ -253,10 +253,10 @@ func (suite *SecretsListTestSuite) TestDelVersionItems() {
 	t := suite.T()
 	// Create a list with mixed item types
 	items := []list.Item{
-		NewSecret("current1", "path1", "current", 1, time.Now()),
-		NewSecret("version1", "path2", "version", 1, time.Now()),
-		NewSecret("current2", "path3", "current", 1, time.Now()),
-		NewSecret("version2", "path4", "version", 2, time.Now()),
+		NewSecret("current1", "path1", "current", "1", time.Now()),
+		NewSecret("version1", "path2", "version", "1", time.Now()),
+		NewSecret("current2", "path3", "current", "1", time.Now()),
+		NewSecret("version2", "path4", "version", "2", time.Now()),
 	}
 	suite.secretsList.teaView.SetItems(items)
 
@@ -273,8 +273,8 @@ func (suite *SecretsListTestSuite) TestDelVersionItems() {
 func (suite *SecretsListTestSuite) TestDelVersionItems_NoVersions() {
 	t := suite.T()
 	items := []list.Item{
-		NewSecret("current1", "path1", "current", 1, time.Now()),
-		NewSecret("current2", "path2", "current", 1, time.Now()),
+		NewSecret("current1", "path1", "current", "1", time.Now()),
+		NewSecret("current2", "path2", "current", "1", time.Now()),
 	}
 	suite.secretsList.teaView.SetItems(items)
 

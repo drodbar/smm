@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -8,9 +9,31 @@ import (
 	"github.com/spf13/viper"
 )
 
+const DefaultProjectType = "gcp"
+
 type Project struct {
-	ID   string `yaml:"id" json:"id"`
-	Type string `yaml:"type" json:"type"`
+	ID   string       `yaml:"id" json:"id"`
+	Type string       `yaml:"type" json:"type"`
+	GCP  *GCPSettings `yaml:"gcp,omitempty" json:"gcp,omitempty"`
+	AWS  *AWSSettings `yaml:"aws,omitempty" json:"aws,omitempty"`
+}
+
+type GCPSettings struct {
+	Project string `yaml:"project" json:"project"`
+}
+
+type AWSSettings struct {
+	Profile string `yaml:"profile,omitempty" json:"profile,omitempty"`
+	Region  string `yaml:"region" json:"region"`
+}
+
+// GCPProject falls back to the entry ID, which is how configs written before
+// per-provider settings name their project.
+func (p Project) GCPProject() string {
+	if p.GCP != nil && p.GCP.Project != "" {
+		return p.GCP.Project
+	}
+	return p.ID
 }
 
 func Load() error {
@@ -76,7 +99,7 @@ func GetProjectIDs() []string {
 func AddProjectID(projectId string) {
 	var projects []Project
 	if err := viper.UnmarshalKey("projects", &projects); err != nil {
-		// Saving a reset list would wipe the user's config.
+		// Saving a reset list would wipe the user's config; GetProject reports the error.
 		return
 	}
 
@@ -86,23 +109,28 @@ func AddProjectID(projectId string) {
 		}
 	}
 
-	projects = append(projects, Project{ID: projectId, Type: "gcp"})
+	projects = append(projects, Project{ID: projectId, Type: DefaultProjectType})
 	viper.Set("projects", projects)
 }
 
-func GetTypeByProjectId(projectId string) string {
+// GetProject returns the configured entry for projectId. Ids that are not in
+// the config (e.g. passed with -p) and entries without a type are treated as
+// DefaultProjectType so config files predating multi-provider keep working.
+func GetProject(projectId string) (Project, error) {
 	var projects []Project
-	err := viper.UnmarshalKey("projects", &projects)
-	if err != nil {
-		return ""
+	if err := viper.UnmarshalKey("projects", &projects); err != nil {
+		return Project{}, fmt.Errorf("invalid projects config: %w", err)
 	}
 
 	for _, project := range projects {
 		if project.ID == projectId {
-			return project.Type
+			if project.Type == "" {
+				project.Type = DefaultProjectType
+			}
+			return project, nil
 		}
 	}
-	return "gcp"
+	return Project{ID: projectId, Type: DefaultProjectType}, nil
 }
 
 func GetLogPath() string {

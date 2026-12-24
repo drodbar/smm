@@ -102,7 +102,7 @@ func (s *SecretInfoModal) View() string {
 func (s *SecretInfoModal) buildTitle(styles secretInfoStyles) string {
 	var title string
 	if s.selectedItem.Type() == "version" {
-		title = fmt.Sprintf("Secret Information - Version %d", s.selectedItem.Version())
+		title = fmt.Sprintf("Secret Information - Version %s", s.selectedItem.Version())
 	} else {
 		title = "Secret Information - Current Version"
 	}
@@ -115,7 +115,7 @@ func (s *SecretInfoModal) buildSecretInfoSection(styles secretInfoStyles) []stri
 
 	sections = append(sections, styles.label.Render("Secret Info:"))
 	sections = append(sections, s.buildFieldRow(styles, "  Name: ", s.secretInfo.Name))
-	sections = append(sections, s.buildFieldRow(styles, "  Full Path: ", s.secretInfo.FullPath))
+	sections = append(sections, s.buildFieldRow(styles, "  Full Path: ", string(s.secretInfo.FullPath)))
 
 	createdTime := s.secretInfo.CreateTime.Format("2006-01-02 15:04:05 UTC")
 	sections = append(sections, s.buildFieldRow(styles, "  Created: ", createdTime))
@@ -145,7 +145,7 @@ func (s *SecretInfoModal) buildVersionInfoSection(styles secretInfoStyles) []str
 	// Version number or "current"
 	versionStr := "current"
 	if s.selectedItem.Type() != "current" {
-		versionStr = fmt.Sprintf("%d", s.selectedItem.Version())
+		versionStr = string(s.selectedItem.Version())
 	}
 	sections = append(sections, s.buildFieldRow(styles, "  Version: ", versionStr))
 

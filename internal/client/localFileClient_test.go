@@ -81,7 +81,7 @@ func TestLocalFileClient_CreateSecretInfo(t *testing.T) {
 		t.Errorf("Expected name 'test.env', got '%s'", secretInfo.Name)
 	}
 
-	if secretInfo.FullPath != testFile {
+	if secretInfo.FullPath != SecretRef(testFile) {
 		t.Errorf("Expected FullPath '%s', got '%s'", testFile, secretInfo.FullPath)
 	}
 
@@ -134,16 +134,12 @@ func TestLocalFileClient_GetSecretVersions(t *testing.T) {
 	}
 
 	version := versions[0]
-	if version.Version != 1 {
-		t.Errorf("Expected version 1, got %d", version.Version)
+	if version.ID != "1" || !version.Current {
+		t.Errorf("Expected current version 1, got %+v", version)
 	}
 
 	if version.State != "enabled" {
 		t.Errorf("Expected state 'enabled', got '%s'", version.State)
-	}
-
-	if version.FullPath != testFile {
-		t.Errorf("Expected FullPath '%s', got '%s'", testFile, version.FullPath)
 	}
 }
 

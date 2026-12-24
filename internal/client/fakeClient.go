@@ -38,8 +38,8 @@ func isSecretEnvType(secretName string) bool {
 	return rng.IntN(2) == 0
 }
 
-func (f FakeClient) GetSecretVersions(secretName string) ([]Version, error) {
-	seed := seedFromSecretName(secretName + "_versions")
+func (f FakeClient) GetSecretVersions(ref SecretRef) ([]Version, error) {
+	seed := seedFromSecretName(string(ref) + "_versions")
 	source := rand.NewPCG(uint64(seed), uint64(seed>>32))
 	rng := rand.New(source)
 
@@ -53,14 +53,13 @@ func (f FakeClient) GetSecretVersions(secretName string) ([]Version, error) {
 		timeOffset := time.Duration(rng.Int64N(int64(time.Hour * 24 * 30)))
 
 		versions[i] = Version{
-			Name:      fmt.Sprintf("%s-version-%d", secretName, versionNum),
+			ID:        VersionID(fmt.Sprint(versionNum)),
 			State:     "enabled",
-			Version:   versionNum,
-			FullPath:  fmt.Sprintf("projects/test-project/secrets/%s/versions/%d", secretName, versionNum),
 			CreatedAt: baseTime.Add(timeOffset),
 		}
 	}
 
+	markNewestCurrent(versions)
 	return versions, nil
 }
 
@@ -93,7 +92,8 @@ func (f FakeClient) createJsonSecret(secretName string) []byte {
 	return prettyJSON.Bytes()
 }
 
-func (f FakeClient) GetSecret(secretName string) ([]byte, error) {
+func (f FakeClient) GetSecret(ref SecretRef) ([]byte, error) {
+	secretName := string(ref)
 	if isSecretEnvType(secretName) {
 		return f.createEnvSecret(secretName), nil
 	}
@@ -127,7 +127,11 @@ func (f FakeClient) createJsonSecretVersion(secretName, version string) []byte {
 	return prettyJSON.Bytes()
 }
 
-func (f FakeClient) GetSecretVersion(secretName, version string) ([]byte, error) {
+func (f FakeClient) GetSecretVersion(ref SecretRef, id VersionID) ([]byte, error) {
+	if id == "" {
+		return nil, errEmptyVersionID
+	}
+	secretName, version := string(ref), string(id)
 	if isSecretEnvType(secretName) {
 		return f.createEnvSecretVersion(secretName, version), nil
 	}
@@ -138,15 +142,18 @@ func (f FakeClient) CreateSecret(name string) error {
 	return nil
 }
 
-func (f FakeClient) DeleteSecret(name string) error {
+func (f FakeClient) DeleteSecret(ref SecretRef) error {
 	return nil
 }
 
-func (f FakeClient) DestroySecretVersion(name string, version int) error {
+func (f FakeClient) DestroySecretVersion(ref SecretRef, id VersionID) error {
+	if id == "" {
+		return errEmptyVersionID
+	}
 	return nil
 }
 
-func (f FakeClient) AddSecretVersion(secretName string, payload []byte) error {
+func (f FakeClient) AddSecretVersion(ref SecretRef, payload []byte) error {
 	return nil
 }
 
@@ -167,7 +174,7 @@ func (f FakeClient) SearchInSecrets(query string) ([]SecretInfo, error) {
 
 		results[i] = SecretInfo{
 			Name:        secretName,
-			FullPath:    fmt.Sprintf("projects/test-project/secrets/%s", secretName),
+			FullPath:    SecretRef("projects/test-project/secrets/" + secretName),
 			CreateTime:  baseTime.Add(timeOffset),
 			Labels:      map[string]string{"environment": "test", "type": "search-result"},
 			Annotations: map[string]string{"description": fmt.Sprintf("Search result for: %s", query)},
@@ -192,7 +199,7 @@ func (f FakeClient) Secrets() ([]SecretInfo, error) {
 
 		secrets[i] = SecretInfo{
 			Name:        secretName,
-			FullPath:    fmt.Sprintf("projects/test-project/secrets/%s", secretName),
+			FullPath:    SecretRef("projects/test-project/secrets/" + secretName),
 			CreateTime:  baseTime.Add(timeOffset),
 			Labels:      map[string]string{"environment": "test", "team": fk.Company().Name()},
 			Annotations: map[string]string{"description": fk.Lorem().Sentence(5)},
@@ -201,7 +208,8 @@ func (f FakeClient) Secrets() ([]SecretInfo, error) {
 	return secrets, nil
 }
 
-func (f FakeClient) GetSecretInfo(fullPath string) (SecretInfo, error) {
+func (f FakeClient) GetSecretInfo(ref SecretRef) (SecretInfo, error) {
+	fullPath := string(ref)
 	// Extract secret name from full path
 	parts := strings.Split(fullPath, "/")
 	if len(parts) < 4 {
@@ -244,7 +252,7 @@ func (f FakeClient) GetSecretInfo(fullPath string) (SecretInfo, error) {
 
 	return SecretInfo{
 		Name:        secretName,
-		FullPath:    fullPath,
+		FullPath:    ref,
 		CreateTime:  baseTime.Add(timeOffset),
 		Labels:      labels,
 		Annotations: annotations,

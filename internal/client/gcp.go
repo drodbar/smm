@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -81,7 +80,7 @@ func (g *Gcp) fetchSecretInfos() ([]SecretInfo, error) {
 
 		secretInfo := SecretInfo{
 			Name:        name,
-			FullPath:    secretData.Name,
+			FullPath:    SecretRef(secretData.Name),
 			CreateTime:  secretData.CreateTime.AsTime(),
 			Labels:      secretData.Labels,
 			Annotations: secretData.Annotations,
@@ -93,9 +92,9 @@ func (g *Gcp) fetchSecretInfos() ([]SecretInfo, error) {
 	return secretInfos, nil
 }
 
-func (g *Gcp) GetSecretVersions(secretName string) ([]Version, error) {
+func (g *Gcp) GetSecretVersions(ref SecretRef) ([]Version, error) {
 	req := &secretmanagerpb.ListSecretVersionsRequest{
-		Parent: fmt.Sprintf("%s", secretName),
+		Parent: string(ref),
 	}
 
 	var versions []Version
@@ -110,38 +109,32 @@ func (g *Gcp) GetSecretVersions(secretName string) ([]Version, error) {
 			return nil, fmt.Errorf("failed to list secret versions: %w", err)
 		}
 
-		versionParts := strings.Split(resp.Name, "/")
-		versionNumber, _ := strconv.Atoi(versionParts[len(versionParts)-1])
-
-		version := Version{
-			Name:      filepath.Base(secretName),
-			FullPath:  secretName,
+		versions = append(versions, Version{
+			ID:        VersionID(filepath.Base(resp.Name)),
 			State:     resp.State.String(),
-			Version:   versionNumber,
 			CreatedAt: resp.CreateTime.AsTime(),
-		}
-		versions = append(versions, version)
+		})
 	}
 
+	// GetSecret reads the "latest" alias, which GCP resolves to the most
+	// recently created version.
+	markNewestCurrent(versions)
 	return versions, nil
 }
 
-func (g *Gcp) GetSecret(secretName string) ([]byte, error) {
-	accessRequest := &secretmanagerpb.AccessSecretVersionRequest{
-		Name: fmt.Sprintf("%s/versions/latest", secretName),
-	}
-
-	result, err := g.client.AccessSecretVersion(g.ctx, accessRequest)
-	if err != nil {
-		return nil, fmt.Errorf("failed to access secret version %q: %w", secretName, err)
-	}
-
-	return result.Payload.Data, nil
+func (g *Gcp) GetSecret(ref SecretRef) ([]byte, error) {
+	return g.accessVersion(ref, "latest")
 }
 
-func (g *Gcp) GetSecretVersion(secretName, version string) ([]byte, error) {
-	name := fmt.Sprintf("%s/versions/%s", secretName, version)
-	log.Info().Msgf("Fetching secret version: %s", name)
+func (g *Gcp) GetSecretVersion(ref SecretRef, id VersionID) ([]byte, error) {
+	if id == "" {
+		return nil, errEmptyVersionID
+	}
+	return g.accessVersion(ref, string(id))
+}
+
+func (g *Gcp) accessVersion(ref SecretRef, version string) ([]byte, error) {
+	name := fmt.Sprintf("%s/versions/%s", ref, version)
 
 	req := &secretmanagerpb.AccessSecretVersionRequest{
 		Name: name,
@@ -149,13 +142,14 @@ func (g *Gcp) GetSecretVersion(secretName, version string) ([]byte, error) {
 
 	result, err := g.client.AccessSecretVersion(g.ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to access secret version: %w", err)
+		return nil, fmt.Errorf("failed to access secret version %q: %w", name, err)
 	}
 
-	crc32c := crc32.MakeTable(crc32.Castagnoli)
-	checksum := int64(crc32.Checksum(result.Payload.Data, crc32c))
-	if checksum != *result.Payload.DataCrc32C {
-		return nil, fmt.Errorf("data corruption detected: expected crc32c of %d but got %d", checksum, *result.Payload.DataCrc32C)
+	if want := result.Payload.DataCrc32C; want != nil {
+		got := int64(crc32.Checksum(result.Payload.Data, crc32.MakeTable(crc32.Castagnoli)))
+		if got != *want {
+			return nil, fmt.Errorf("data corruption detected: expected crc32c of %d but got %d", *want, got)
+		}
 	}
 
 	return result.Payload.Data, nil
@@ -184,14 +178,12 @@ func (g *Gcp) CreateSecret(name string) error {
 	return nil
 }
 
-func (g *Gcp) AddSecretVersion(secretName string, payload []byte) error {
-	parent := fmt.Sprintf("projects/%s/secrets/%s", g.projectID, secretName)
-
+func (g *Gcp) AddSecretVersion(ref SecretRef, payload []byte) error {
 	crc32c := crc32.MakeTable(crc32.Castagnoli)
 	checksum := int64(crc32.Checksum(payload, crc32c))
 
 	req := &secretmanagerpb.AddSecretVersionRequest{
-		Parent: parent,
+		Parent: string(ref),
 		Payload: &secretmanagerpb.SecretPayload{
 			Data:       payload,
 			DataCrc32C: &checksum,
@@ -222,7 +214,7 @@ func (g *Gcp) SearchInSecrets(query string) ([]SecretInfo, error) {
 			defer wg.Done()
 			secretData, err := g.GetSecret(secretInfo.FullPath)
 			if err != nil {
-				log.Error().Err(err).Str("secret", secretInfo.FullPath).Msg("failed to get secret during search")
+				log.Error().Err(err).Str("secret", string(secretInfo.FullPath)).Msg("failed to get secret during search")
 				return
 			}
 
@@ -238,24 +230,27 @@ func (g *Gcp) SearchInSecrets(query string) ([]SecretInfo, error) {
 	return foundSecrets, nil
 }
 
-func (g *Gcp) DeleteSecret(name string) error {
-	log.Info().Str("secret", name).Msg("Deleting secret")
+func (g *Gcp) DeleteSecret(ref SecretRef) error {
+	log.Info().Str("secret", string(ref)).Msg("Deleting secret")
 
 	req := &secretmanagerpb.DeleteSecretRequest{
-		Name: name,
+		Name: string(ref),
 	}
 
 	if err := g.client.DeleteSecret(g.ctx, req); err != nil {
-		return fmt.Errorf("failed to delete secret %q: %w", name, err)
+		return fmt.Errorf("failed to delete secret %q: %w", ref, err)
 	}
 
 	g.secretInfos = nil
-	log.Info().Str("secret", name).Msg("Secret deleted")
+	log.Info().Str("secret", string(ref)).Msg("Secret deleted")
 	return nil
 }
 
-func (g *Gcp) DestroySecretVersion(name string, version int) error {
-	fullPath := fmt.Sprintf("%s/versions/%d", name, version)
+func (g *Gcp) DestroySecretVersion(ref SecretRef, id VersionID) error {
+	if id == "" {
+		return errEmptyVersionID
+	}
+	fullPath := fmt.Sprintf("%s/versions/%s", ref, id)
 	log.Info().Str("version", fullPath).Msg("Destroying secret version")
 
 	req := &secretmanagerpb.DestroySecretVersionRequest{
@@ -270,15 +265,15 @@ func (g *Gcp) DestroySecretVersion(name string, version int) error {
 	return nil
 }
 
-func (g *Gcp) GetSecretInfo(fullPath string) (SecretInfo, error) {
+func (g *Gcp) GetSecretInfo(ref SecretRef) (SecretInfo, error) {
 	for _, secretInfo := range g.secretInfos {
-		if secretInfo.FullPath == fullPath {
+		if secretInfo.FullPath == ref {
 			return secretInfo, nil
 		}
 	}
 
 	req := &secretmanagerpb.GetSecretRequest{
-		Name: fullPath,
+		Name: string(ref),
 	}
 
 	secret, err := g.client.GetSecret(g.ctx, req)
@@ -290,7 +285,7 @@ func (g *Gcp) GetSecretInfo(fullPath string) (SecretInfo, error) {
 
 	secretInfo := SecretInfo{
 		Name:        name,
-		FullPath:    secret.Name,
+		FullPath:    SecretRef(secret.Name),
 		CreateTime:  secret.CreateTime.AsTime(),
 		Labels:      secret.Labels,
 		Annotations: secret.Annotations,

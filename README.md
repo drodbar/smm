@@ -160,17 +160,24 @@ The application stores its configuration in `~/.config/smm/config.yaml`. **The c
 Configuration structure:
 
 ```yaml
-projects:                               # List of GCP projects
+projects:                               # List of projects
   - id: "my-gcp-project-1"
-    type: "gcp"
+    type: "gcp"                         # Provider: "gcp" (default) or "fake" (demo data)
   - id: "my-gcp-project-2"  
     type: "gcp"
+  - id: "prod"                          # Display name
+    type: "gcp"
+    gcp:                                # Optional; project defaults to the id
+      project: "my-gcp-project-prod"
+  - id: "demo"
+    type: "fake"
 selected: "my-gcp-project-1"            # Currently selected project
 logPath: "/path/to/log/file"            # Log file path (optional)
 ```
 
 **Notes:**
-- Projects are automatically added when you switch to them using the `p` key
+- Projects are automatically added (as `gcp`) when you switch to them using the `p` key
+- An unknown `type` or an invalid entry is reported as an error in the project selector
 - The `selected` field remembers your last used project  
 - `logPath` is optional - leave empty to disable logging
 
