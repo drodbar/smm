@@ -39,7 +39,26 @@ func (awsLikeClient) DestroySecretVersion(context.Context, client.SecretRef, cli
 	return fmt.Errorf("destroy version: %w", errors.ErrUnsupported)
 }
 
+// emptySecretClient reads secrets the way the YAML file provider reads a
+// freshly created one: no error, no bytes.
+type emptySecretClient struct {
+	client.FakeClient
+}
+
+func (emptySecretClient) GetSecret(context.Context, client.SecretRef) ([]byte, error) {
+	return []byte{}, nil
+}
+
 var ctrlD = tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
+
+func TestAnEmptySecretIsShownAsHavingNoContent(t *testing.T) {
+	s := loadedSecrets(emptySecretClient{})
+
+	loaded, ok := s.showSecret()().(SecretLoadedMsg)
+	require.True(t, ok)
+	assert.Equal(t, secretWithoutContent, loaded.Text)
+	assert.Empty(t, loaded.RawText)
+}
 
 func loadedSecrets(c client.Client) *Secrets {
 	s := NewSecrets(catalog.New(c), 0)

@@ -23,6 +23,18 @@ func TestNewBuildsTheRegisteredProvider(t *testing.T) {
 	assert.Equal(t, want, secrets)
 }
 
+func TestNewBuildsTheYamlProvider(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("token: abc\n"), 0o600))
+
+	got, err := New(config.Project{ID: "local", Type: "yaml", YAML: &config.YAMLSettings{Path: path}})
+
+	require.NoError(t, err)
+	value, err := got.GetSecret(context.Background(), "token")
+	require.NoError(t, err)
+	assert.Equal(t, "abc", string(value))
+}
+
 func TestNewBuildsTheFileProvider(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "billing"), 0o700))
@@ -73,6 +85,8 @@ func TestNewRejectsUnusableEntries(t *testing.T) {
 		"unknown type":          {config.Project{ID: "demo", Type: "azure"}, `unknown provider type "azure"`},
 		"aws without settings":  {config.Project{ID: "prod", Type: "aws"}, `aws project "prod" needs an aws: block`},
 		"type left unresolved":  {config.Project{ID: "demo"}, `unknown provider type ""`},
+		"yaml without settings": {config.Project{ID: "local", Type: "yaml"}, `yaml project "local" needs yaml.path`},
+		"yaml without path":     {config.Project{ID: "local", Type: "yaml", YAML: &config.YAMLSettings{}}, `yaml project "local" needs yaml.path`},
 		"file without settings": {config.Project{ID: "env", Type: "file"}, `file project "env" needs file.paths`},
 		"file without pattern":  {config.Project{ID: "env", Type: "file", File: &config.FileSettings{Paths: []config.FilePattern{{}}}}, `file project "env" has a path without pattern`},
 		"empty id":              {config.Project{Type: "fake"}, "project entry without id"},

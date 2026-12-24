@@ -20,6 +20,12 @@ func init() {
 	Register("fake", func(project config.Project) (client.Client, error) {
 		return client.NewFakeClient(project.ID)
 	})
+	Register("yaml", func(project config.Project) (client.Client, error) {
+		if project.YAML == nil || project.YAML.Path == "" {
+			return nil, fmt.Errorf("yaml project %q needs yaml.path", project.ID)
+		}
+		return client.NewYamlFile(project.YAML.Path)
+	})
 	Register("file", func(project config.Project) (client.Client, error) {
 		if project.File == nil || len(project.File.Paths) == 0 {
 			return nil, fmt.Errorf("file project %q needs file.paths", project.ID)

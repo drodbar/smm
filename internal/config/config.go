@@ -16,7 +16,12 @@ type Project struct {
 	Type string        `yaml:"type" json:"type"`
 	GCP  *GCPSettings  `yaml:"gcp,omitempty" json:"gcp,omitempty"`
 	AWS  *AWSSettings  `yaml:"aws,omitempty" json:"aws,omitempty"`
+	YAML *YAMLSettings `yaml:"yaml,omitempty" json:"yaml,omitempty"`
 	File *FileSettings `yaml:"file,omitempty" json:"file,omitempty"`
+}
+
+type YAMLSettings struct {
+	Path string `yaml:"path" json:"path"`
 }
 
 type FileSettings struct {

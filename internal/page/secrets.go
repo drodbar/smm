@@ -521,6 +521,8 @@ func adjustListWidth(s *Secrets, delta int) tea.Cmd {
 	return resizeCmd
 }
 
+const secretWithoutContent = "Secret has no content yet"
+
 func (s *Secrets) showSecret() tea.Cmd {
 	selected := s.components.list.SelectedItem()
 
@@ -538,8 +540,8 @@ func (s *Secrets) showSecret() tea.Cmd {
 		var rawText string
 		text = "loading"
 		secretData, err := s.readSecret(selected)
-		if err != nil {
-			text = "Secret has no content yet"
+		if err != nil || len(secretData) == 0 {
+			text = secretWithoutContent
 		} else {
 			text = ui.SyntaxHighlight(secretData)
 			rawText = string(secretData)

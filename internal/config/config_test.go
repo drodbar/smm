@@ -41,6 +41,10 @@ projects:
     aws:
       profile: default
       region: eu-west-1
+  - id: local
+    type: yaml
+    yaml:
+      path: ~/secrets.yaml
   - id: env
     type: file
     file:
@@ -62,6 +66,9 @@ projects:
 	assert.Equal(t,
 		Project{ID: "prod", Type: "aws", AWS: &AWSSettings{Profile: "default", Region: "eu-west-1"}},
 		getProject(t, "prod"))
+	assert.Equal(t,
+		Project{ID: "local", Type: "yaml", YAML: &YAMLSettings{Path: "~/secrets.yaml"}},
+		getProject(t, "local"))
 	assert.Equal(t,
 		Project{ID: "env", Type: "file", File: &FileSettings{Paths: []FilePattern{
 			{Pattern: "/srv/*/", FileTypes: []string{".env", ".env.*"}, Name: "[.] fileName"},

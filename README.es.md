@@ -183,7 +183,7 @@ Estructura de configuración:
 ```yaml
 projects:                               # Lista de proyectos
   - id: "mi-proyecto-gcp-1"
-    type: "gcp"                         # Proveedor: "gcp" (por defecto), "aws", "file" o "fake" (datos de demo)
+    type: "gcp"                         # Proveedor: "gcp" (por defecto), "aws", "yaml", "file" o "fake" (datos de demo)
   - id: "mi-proyecto-gcp-2"
     type: "gcp"  
   - id: "prod"                          # Nombre visible
@@ -195,6 +195,10 @@ projects:                               # Lista de proyectos
     aws:                                # Obligatorio; basta `aws: {}` si la región y las credenciales vienen del entorno (un `aws:` vacío se rechaza)
       region: "eu-west-1"               # Opcional si AWS_REGION o el perfil la definen
       profile: "prod"                   # Opcional; por defecto la cadena de credenciales del SDK
+  - id: "local"
+    type: "yaml"                        # Secretos guardados en un único archivo YAML
+    yaml:
+      path: "~/secrets.yaml"            # Obligatorio; se crea en la primera escritura
   - id: "env-files"
     type: "file"                        # Cada archivo que coincide es un secreto
     file:
@@ -214,6 +218,25 @@ logPath: "/ruta/al/archivo/log"          # Ruta del archivo de log (opcional)
 - Un `type` desconocido o una entrada inválida se muestra como error en el selector de proyecto
 - El campo `selected` recuerda tu último proyecto usado
 - `logPath` es opcional - déjalo vacío para deshabilitar el logging
+
+### Proveedor de archivo YAML (`yaml`)
+
+Un proyecto `yaml` guarda sus secretos en un único archivo YAML: cada clave de primer nivel es un secreto y su valor es el contenido del secreto.
+
+```yaml
+# ~/secrets.yaml
+API_KEY: "sk-123"        # se conservan los comentarios y el orden de las claves
+TLS_CERT: |-
+  -----BEGIN CERTIFICATE-----
+  ...
+```
+
+- El archivo se guarda **sin cifrar**. Se crea con permisos `0600` (su directorio con `0700`) en la primera escritura; si no existe, está vacío o solo contiene `---`, `~` o `null`, el proyecto está vacío
+- Cada secreto tiene una única versión (`current`): añadir una versión reemplaza el valor, y borrar un secreto es inmediato e irreversible
+- Los valores se escriben siempre como cadenas (`"0123"` sigue siendo `0123`); el contenido binario se escribe como `!!binary`
+- Los comentarios y el orden de las claves sobreviven a las escrituras de SMM; las líneas en blanco y la indentación propia no
+- Las claves cuyo valor es una lista o un mapa se ignoran y no se modifican; las claves duplicadas o un archivo con varios documentos YAML se muestran como error
+- El archivo se relee en cada operación y se reemplaza de forma atómica. Si cambia mientras SMM escribe, la escritura se reintenta sobre el contenido nuevo, pero un editor que conserve una copia anterior sobrescribirá el cambio de SMM al guardar (gana el último que escribe)
 
 ### Proveedor de archivos (`file`)
 

@@ -183,7 +183,7 @@ Configuration structure:
 ```yaml
 projects:                               # List of projects
   - id: "my-gcp-project-1"
-    type: "gcp"                         # Provider: "gcp" (default), "aws", "file" or "fake" (demo data)
+    type: "gcp"                         # Provider: "gcp" (default), "aws", "yaml", "file" or "fake" (demo data)
   - id: "my-gcp-project-2"  
     type: "gcp"
   - id: "prod"                          # Display name
@@ -195,6 +195,10 @@ projects:                               # List of projects
     aws:                                # Required; `aws: {}` is enough when region and credentials come from the environment (a bare `aws:` is rejected)
       region: "eu-west-1"               # Optional if AWS_REGION or the profile sets it
       profile: "prod"                   # Optional; defaults to the SDK credential chain
+  - id: "local"
+    type: "yaml"                        # Secrets kept in one YAML file
+    yaml:
+      path: "~/secrets.yaml"            # Required; created on first write
   - id: "env-files"
     type: "file"                        # Every matching file is a secret
     file:
@@ -214,6 +218,25 @@ logPath: "/path/to/log/file"            # Log file path (optional)
 - An unknown `type` or an invalid entry is reported as an error in the project selector
 - The `selected` field remembers your last used project  
 - `logPath` is optional - leave empty to disable logging
+
+### YAML file provider (`yaml`)
+
+A `yaml` project stores its secrets in a single YAML file: every top-level key is a secret and its value is the secret content.
+
+```yaml
+# ~/secrets.yaml
+API_KEY: "sk-123"        # comments and key order are kept
+TLS_CERT: |-
+  -----BEGIN CERTIFICATE-----
+  ...
+```
+
+- The file is stored **unencrypted**. It is created with `0600` permissions (its directory with `0700`) on the first write; a missing or empty file (or one holding only `---`, `~` or `null`) is an empty project
+- Each secret has a single version (`current`): adding a version replaces the value, and deleting a secret is immediate and cannot be undone
+- Values are always written as strings (`"0123"` stays `0123`); binary content is written as `!!binary`
+- Comments and key order survive SMM's writes; blank lines and custom indentation do not
+- Keys whose value is a list or a mapping are ignored and left untouched; duplicate keys or a file with several YAML documents are reported as errors
+- The file is re-read on every operation and replaced atomically. If it changes while SMM is writing, the write is retried on top of the new content, but an editor that still holds an older copy will overwrite SMM's change when it saves (last writer wins)
 
 ### File provider (`file`)
 
