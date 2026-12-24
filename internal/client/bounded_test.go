@@ -26,6 +26,10 @@ func (r *recordingClient) record(ctx context.Context, call string) {
 	r.cancelled[call] = ctx.Err() != nil
 }
 
+func (r *recordingClient) Capabilities() Capabilities {
+	return Capabilities{DeleteRecoveryDays: 7}
+}
+
 func (r *recordingClient) Close() error {
 	r.closes++
 	return nil
@@ -121,10 +125,11 @@ func TestBounded_KeepsTheCallersCancellation(t *testing.T) {
 	}
 }
 
-func TestBounded_ForwardsClose(t *testing.T) {
+func TestBounded_ForwardsCapabilitiesAndClose(t *testing.T) {
 	inner := newRecordingClient()
 	bounded := Bounded(inner, time.Minute)
 
+	assert.Equal(t, inner.Capabilities(), bounded.Capabilities())
 	require.NoError(t, bounded.Close())
 	assert.Equal(t, 1, inner.closes)
 }

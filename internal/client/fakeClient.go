@@ -147,6 +147,10 @@ func (f FakeClient) Close() error {
 	return nil
 }
 
+func (f FakeClient) Capabilities() Capabilities {
+	return Capabilities{DestroyVersion: true}
+}
+
 func (f FakeClient) DeleteSecret(_ context.Context, ref SecretRef) error {
 	return nil
 }
@@ -178,11 +182,13 @@ func (f FakeClient) SearchInSecrets(_ context.Context, query string) ([]SecretIn
 		timeOffset := time.Duration(rng.Int64N(int64(time.Hour * 24 * 365)))
 
 		results[i] = SecretInfo{
-			Name:        secretName,
-			FullPath:    SecretRef("projects/test-project/secrets/" + secretName),
-			CreateTime:  baseTime.Add(timeOffset),
-			Labels:      map[string]string{"environment": "test", "type": "search-result"},
-			Annotations: map[string]string{"description": fmt.Sprintf("Search result for: %s", query)},
+			Name:       secretName,
+			FullPath:   SecretRef("projects/test-project/secrets/" + secretName),
+			CreateTime: baseTime.Add(timeOffset),
+			Metadata: labelsAndAnnotations(
+				map[string]string{"environment": "test", "type": "search-result"},
+				map[string]string{"description": fmt.Sprintf("Search result for: %s", query)},
+			),
 		}
 	}
 
@@ -203,11 +209,13 @@ func (f FakeClient) Secrets(_ context.Context) ([]SecretInfo, error) {
 		timeOffset := time.Duration(rng.Int64N(int64(time.Hour * 24 * 365)))
 
 		secrets[i] = SecretInfo{
-			Name:        secretName,
-			FullPath:    SecretRef("projects/test-project/secrets/" + secretName),
-			CreateTime:  baseTime.Add(timeOffset),
-			Labels:      map[string]string{"environment": "test", "team": fk.Company().Name()},
-			Annotations: map[string]string{"description": fk.Lorem().Sentence(5)},
+			Name:       secretName,
+			FullPath:   SecretRef("projects/test-project/secrets/" + secretName),
+			CreateTime: baseTime.Add(timeOffset),
+			Metadata: labelsAndAnnotations(
+				map[string]string{"environment": "test", "team": fk.Company().Name()},
+				map[string]string{"description": fk.Lorem().Sentence(5)},
+			),
 		}
 	}
 	return secrets, nil
@@ -256,10 +264,9 @@ func (f FakeClient) GetSecretInfo(_ context.Context, ref SecretRef) (SecretInfo,
 	}
 
 	return SecretInfo{
-		Name:        secretName,
-		FullPath:    ref,
-		CreateTime:  baseTime.Add(timeOffset),
-		Labels:      labels,
-		Annotations: annotations,
+		Name:       secretName,
+		FullPath:   ref,
+		CreateTime: baseTime.Add(timeOffset),
+		Metadata:   labelsAndAnnotations(labels, annotations),
 	}, nil
 }

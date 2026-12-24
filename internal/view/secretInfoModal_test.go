@@ -1,6 +1,7 @@
 package view
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -22,13 +23,15 @@ func (suite *SecretInfoModalTestSuite) SetupTest() {
 		Name:       "test-secret",
 		FullPath:   "projects/test-project/secrets/test-secret",
 		CreateTime: time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
-		Labels: map[string]string{
-			"environment": "test",
-			"team":        "engineering",
-		},
-		Annotations: map[string]string{
-			"description": "Test secret for unit testing",
-			"owner":       "test-user",
+		Metadata: []client.MetadataSection{
+			{Title: "Labels", Entries: map[string]string{
+				"environment": "test",
+				"team":        "engineering",
+			}},
+			{Title: "Annotations", Entries: map[string]string{
+				"description": "Test secret for unit testing",
+				"owner":       "test-user",
+			}},
 		},
 	}
 	suite.testSecret = NewSecret("test-secret", "projects/test-project/secrets/test-secret", "current", "1", time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
@@ -101,6 +104,8 @@ func (suite *SecretInfoModalTestSuite) TestView() {
 	assert.Contains(t, view, "projects/test-project/secrets/test-secr")
 	assert.Contains(t, view, "et")
 	assert.Contains(t, view, "2024-01-15")
+	assert.Contains(t, view, "Labels:")
+	assert.Contains(t, view, "Annotations:")
 	assert.Contains(t, view, "environment: test")
 	assert.Contains(t, view, "team: engineering")
 	assert.Contains(t, view, "description: Test secret for unit testing")
@@ -111,11 +116,13 @@ func (suite *SecretInfoModalTestSuite) TestView() {
 func (suite *SecretInfoModalTestSuite) TestViewWithEmptyLabelsAndAnnotations() {
 	t := suite.T()
 	emptySecretInfo := client.SecretInfo{
-		Name:        "empty-secret",
-		FullPath:    "projects/test-project/secrets/empty-secret",
-		CreateTime:  time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
-		Labels:      map[string]string{},
-		Annotations: map[string]string{},
+		Name:       "empty-secret",
+		FullPath:   "projects/test-project/secrets/empty-secret",
+		CreateTime: time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC),
+		Metadata: []client.MetadataSection{
+			{Title: "Labels", Entries: map[string]string{}},
+			{Title: "Annotations"},
+		},
 	}
 
 	testSecret := NewSecret("empty-secret", "projects/test-project/secrets/empty-secret", "current", "1", time.Date(2024, 1, 15, 12, 30, 0, 0, time.UTC))
@@ -128,17 +135,36 @@ func (suite *SecretInfoModalTestSuite) TestViewWithEmptyLabelsAndAnnotations() {
 	assert.NotContains(t, view, "Annotations:")
 }
 
+func (suite *SecretInfoModalTestSuite) TestViewRendersWhateverSectionsTheProviderNames() {
+	t := suite.T()
+	info := client.SecretInfo{
+		Name: "aws-secret",
+		Metadata: []client.MetadataSection{
+			{Title: "Tags", Entries: map[string]string{"env": "prod"}},
+			{Title: "Details", Entries: map[string]string{"description": strings.Repeat("x", 60)}},
+		},
+	}
+
+	view := NewSecretInfoModal(info, suite.testSecret).View()
+
+	assert.Contains(t, view, "Tags:")
+	assert.Contains(t, view, "env: prod")
+	assert.Contains(t, view, "Details:")
+	assert.Contains(t, view, "description: "+strings.Repeat("x", 47)+"...")
+	assert.NotContains(t, view, "Labels:")
+	assert.NotContains(t, view, "Annotations:")
+	assert.Less(t, strings.Index(view, "Tags:"), strings.Index(view, "Details:"))
+}
+
 func (suite *SecretInfoModalTestSuite) TestViewAgeDisplay() {
 	t := suite.T()
 	now := time.Now()
 
 	// Test recent secret (minutes ago)
 	recentSecret := client.SecretInfo{
-		Name:        "recent-secret",
-		FullPath:    "projects/test-project/secrets/recent-secret",
-		CreateTime:  now.Add(-30 * time.Minute),
-		Labels:      map[string]string{},
-		Annotations: map[string]string{},
+		Name:       "recent-secret",
+		FullPath:   "projects/test-project/secrets/recent-secret",
+		CreateTime: now.Add(-30 * time.Minute),
 	}
 
 	testSecretRecent := NewSecret("recent-secret", "projects/test-project/secrets/recent-secret", "current", "1", now.Add(-30*time.Minute))
@@ -148,11 +174,9 @@ func (suite *SecretInfoModalTestSuite) TestViewAgeDisplay() {
 
 	// Test old secret (days ago)
 	oldSecret := client.SecretInfo{
-		Name:        "old-secret",
-		FullPath:    "projects/test-project/secrets/old-secret",
-		CreateTime:  now.Add(-5 * 24 * time.Hour),
-		Labels:      map[string]string{},
-		Annotations: map[string]string{},
+		Name:       "old-secret",
+		FullPath:   "projects/test-project/secrets/old-secret",
+		CreateTime: now.Add(-5 * 24 * time.Hour),
 	}
 
 	testSecretOld := NewSecret("old-secret", "projects/test-project/secrets/old-secret", "current", "1", now.Add(-5*24*time.Hour))

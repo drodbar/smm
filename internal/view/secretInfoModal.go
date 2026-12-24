@@ -123,14 +123,10 @@ func (s *SecretInfoModal) buildSecretInfoSection(styles secretInfoStyles) []stri
 	ageStr := formatTimeAge(time.Since(s.secretInfo.CreateTime))
 	sections = append(sections, s.buildFieldRow(styles, "  Age: ", ageStr))
 
-	// Add labels if present
-	if len(s.secretInfo.Labels) > 0 {
-		sections = append(sections, s.buildMapSection(styles, "  Labels:", s.secretInfo.Labels, false)...)
-	}
-
-	// Add annotations if present
-	if len(s.secretInfo.Annotations) > 0 {
-		sections = append(sections, s.buildMapSection(styles, "  Annotations:", s.secretInfo.Annotations, true)...)
+	for _, metadata := range s.secretInfo.Metadata {
+		if len(metadata.Entries) > 0 {
+			sections = append(sections, s.buildMapSection(styles, "  "+metadata.Title+":", metadata.Entries)...)
+		}
 	}
 
 	return sections
@@ -167,14 +163,13 @@ func (s *SecretInfoModal) buildFieldRow(styles secretInfoStyles, label, value st
 	)
 }
 
-// buildMapSection creates a section for displaying key-value maps (labels/annotations)
-func (s *SecretInfoModal) buildMapSection(styles secretInfoStyles, header string, data map[string]string, truncateValues bool) []string {
+func (s *SecretInfoModal) buildMapSection(styles secretInfoStyles, header string, data map[string]string) []string {
 	var sections []string
 	sections = append(sections, styles.label.Render(header))
 
 	for key, value := range data {
 		displayValue := value
-		if truncateValues && len(displayValue) > 50 {
+		if len(displayValue) > 50 {
 			displayValue = displayValue[:47] + "..."
 		}
 		entry := fmt.Sprintf("    %s: %s", key, displayValue)

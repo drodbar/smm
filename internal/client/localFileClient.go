@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -361,11 +362,10 @@ func (l *LocalFileClient) createSecretInfoWithConfig(filePath string, pathConfig
 	}
 
 	return SecretInfo{
-		Name:        secretName,
-		FullPath:    SecretRef(filePath),
-		CreateTime:  fileInfo.ModTime(), // Use modification time as creation time
-		Labels:      labels,
-		Annotations: annotations,
+		Name:       secretName,
+		FullPath:   SecretRef(filePath),
+		CreateTime: fileInfo.ModTime(), // Use modification time as creation time
+		Metadata:   labelsAndAnnotations(labels, annotations),
 	}, nil
 }
 
@@ -569,8 +569,12 @@ func (l *LocalFileClient) Close() error {
 	return nil
 }
 
+func (l *LocalFileClient) Capabilities() Capabilities {
+	return Capabilities{}
+}
+
 func (l *LocalFileClient) DestroySecretVersion(_ context.Context, name SecretRef, version VersionID) error {
-	return fmt.Errorf("version deletion not supported for local file client")
+	return fmt.Errorf("destroy version of local file: %w", errors.ErrUnsupported)
 }
 
 func (l *LocalFileClient) findSecretPath(secretName SecretRef) (string, error) {

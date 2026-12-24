@@ -10,8 +10,7 @@ type HelpModal struct {
 	height int
 }
 
-func NewHelpModal() *HelpModal {
-	help := NewHelp()
+func NewHelpModal(help Help) *HelpModal {
 	help.teaView.ShowAll = true
 	return &HelpModal{
 		width:  60,

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -86,16 +87,32 @@ func TestLocalFileClient_CreateSecretInfo(t *testing.T) {
 		t.Errorf("Expected FullPath '%s', got '%s'", testFile, secretInfo.FullPath)
 	}
 
-	if secretInfo.Labels["type"] != "local-file" {
-		t.Errorf("Expected type label 'local-file', got '%s'", secretInfo.Labels["type"])
+	if len(secretInfo.Metadata) != 2 || secretInfo.Metadata[0].Title != "Labels" || secretInfo.Metadata[1].Title != "Annotations" {
+		t.Fatalf("Expected Labels and Annotations sections, got %+v", secretInfo.Metadata)
+	}
+	labels := secretInfo.Metadata[0].Entries
+
+	if labels["type"] != "local-file" {
+		t.Errorf("Expected type label 'local-file', got '%s'", labels["type"])
 	}
 
-	if secretInfo.Labels["extension"] != ".env" {
-		t.Errorf("Expected extension label '.env', got '%s'", secretInfo.Labels["extension"])
+	if labels["extension"] != ".env" {
+		t.Errorf("Expected extension label '.env', got '%s'", labels["extension"])
 	}
 
-	if secretInfo.Labels["file_type"] != "env-file" {
-		t.Errorf("Expected file_type label 'env-file', got '%s'", secretInfo.Labels["file_type"])
+	if labels["file_type"] != "env-file" {
+		t.Errorf("Expected file_type label 'env-file', got '%s'", labels["file_type"])
+	}
+}
+
+func TestLocalFileClient_DestroyVersionIsUnsupported(t *testing.T) {
+	client := &LocalFileClient{}
+
+	if client.Capabilities().DestroyVersion {
+		t.Error("Expected DestroyVersion capability to be false")
+	}
+	if err := client.DestroySecretVersion(context.Background(), "any", "1"); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("Expected errors.ErrUnsupported, got %v", err)
 	}
 }
 

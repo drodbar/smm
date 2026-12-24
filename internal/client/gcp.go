@@ -65,11 +65,10 @@ func (g *Gcp) Secrets(ctx context.Context) ([]SecretInfo, error) {
 
 func secretInfoFrom(secret *secretmanagerpb.Secret) SecretInfo {
 	return SecretInfo{
-		Name:        filepath.Base(secret.Name),
-		FullPath:    SecretRef(secret.Name),
-		CreateTime:  secret.CreateTime.AsTime(),
-		Labels:      secret.Labels,
-		Annotations: secret.Annotations,
+		Name:       filepath.Base(secret.Name),
+		FullPath:   SecretRef(secret.Name),
+		CreateTime: secret.CreateTime.AsTime(),
+		Metadata:   labelsAndAnnotations(secret.Labels, secret.Annotations),
 	}
 }
 
@@ -208,6 +207,10 @@ func (g *Gcp) SearchInSecrets(ctx context.Context, query string) ([]SecretInfo, 
 
 	wg.Wait()
 	return foundSecrets, nil
+}
+
+func (g *Gcp) Capabilities() Capabilities {
+	return Capabilities{DestroyVersion: true}
 }
 
 func (g *Gcp) DeleteSecret(ctx context.Context, ref SecretRef) error {

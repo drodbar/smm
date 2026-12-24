@@ -196,3 +196,15 @@ func (suite *ConfirmTestSuite) TestConfirmImplementsModalCorrectly() {
 	_, ok := updatedModal.(*Confirm)
 	assert.True(t, ok)
 }
+
+func TestDeleteSecretConfirmTellsImmediateFromScheduledDeletion(t *testing.T) {
+	immediate := NewDeleteSecretConfirm("db-password", "ref", 0).View()
+	assert.Contains(t, immediate, "Delete Secret?")
+	assert.Contains(t, immediate, "db-password")
+	assert.NotContains(t, immediate, "recoverable")
+
+	scheduled := NewDeleteSecretConfirm("db-password", "ref", 30).View()
+	assert.Contains(t, scheduled, "Schedule Secret Deletion?")
+	assert.Contains(t, scheduled, "db-password")
+	assert.Contains(t, scheduled, "Deleted in 30 days; recoverable until then")
+}

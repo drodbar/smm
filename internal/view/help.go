@@ -33,6 +33,7 @@ type keyMap struct {
 
 type Help struct {
 	teaView help.Model
+	keys    keyMap
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
@@ -151,7 +152,11 @@ func NewHelp() Help {
 	h.Styles.FullKey = lipgloss.NewStyle().Foreground(lipgloss.Color("#C0C0C0"))
 	h.Styles.FullDesc = lipgloss.NewStyle().Foreground(lipgloss.Color("#C0C0C0"))
 
-	return Help{teaView: h}
+	return Help{teaView: h, keys: keys}
+}
+
+func (h *Help) SetDeleteEnabled(enabled bool) {
+	h.keys.Delete.SetEnabled(enabled)
 }
 
 func (h *Help) SetWidth(w int) {
@@ -163,7 +168,7 @@ func (h *Help) SetHeight(w int) {
 }
 
 func (h *Help) View() string {
-	return h.teaView.View(keys)
+	return h.teaView.View(h.keys)
 }
 
 func (h *Help) Update(msg tea.Msg) (Help, tea.Cmd) {

@@ -2,6 +2,7 @@ package page
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -121,9 +122,20 @@ func (s *Secrets) Resize(width int, height int) {
 	s.components.toast.SetWith(width)
 }
 
+const versionDeleteUnsupported = "This provider cannot delete a single version"
+
+func (s *Secrets) canDelete(item view.Secret) bool {
+	return item.Type() != "version" || s.gcp.Capabilities().DestroyVersion
+}
+
 func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	var cmds []tea.Cmd
+
+	// Deferred so every return path leaves the help matching the selection.
+	defer func() {
+		s.components.help.SetDeleteEnabled(s.canDelete(s.components.list.SelectedItem()))
+	}()
 
 	switch msg := msg.(type) {
 	case view.ShowToast:
@@ -230,12 +242,16 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					if err != nil {
 						log.Error().Err(err).Msg("Error deleting secret")
 						toastText = "Error deleting secret"
+					} else if s.gcp.Capabilities().DeleteRecoveryDays > 0 {
+						toastText = "Secret scheduled for deletion"
 					} else {
 						toastText = "Secret deleted"
 					}
 				case view.DeleteVersion:
 					err := s.gcp.DestroySecretVersion(context.Background(), deleteMsg.FullPath, deleteMsg.Version)
-					if err != nil {
+					if errors.Is(err, errors.ErrUnsupported) {
+						toastText = versionDeleteUnsupported
+					} else if err != nil {
 						log.Error().Err(err).Msg("Error deleting version")
 						toastText = "Error deleting version"
 					} else {
@@ -339,8 +355,12 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					}
 				case "ctrl+d":
 					selected := s.components.list.SelectedItem()
+					if !s.canDelete(selected) {
+						s.components.toast.SetText(versionDeleteUnsupported)
+						return nil
+					}
 					if selected.Type() == "current" {
-						s.Modal = view.NewDeleteSecretConfirm(selected.Title(), selected.FullPath())
+						s.Modal = view.NewDeleteSecretConfirm(selected.Title(), selected.FullPath(), s.gcp.Capabilities().DeleteRecoveryDays)
 					} else {
 						s.Modal = view.NewDeleteVersionConfirm(
 							selected.Title(),
@@ -361,7 +381,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					return view.CopyToClipboard(string(data))
 
 				case "?":
-					s.Modal = view.NewHelpModal()
+					s.Modal = view.NewHelpModal(*s.components.help)
 					s.Modal.Init()
 				case "esc":
 					if s.components.detail.IsVisualMode() {

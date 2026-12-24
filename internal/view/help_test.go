@@ -59,6 +59,22 @@ func (suite *HelpTestSuite) TestView() {
 	assert.Contains(t, view, "Filter")
 }
 
+func (suite *HelpTestSuite) TestSetDeleteEnabledHidesTheBindingInHelpAndModal() {
+	t := suite.T()
+	assert.Contains(t, suite.help.View(), "Delete")
+
+	suite.help.SetDeleteEnabled(false)
+
+	assert.NotContains(t, suite.help.View(), "Delete")
+	assert.NotContains(t, NewHelpModal(suite.help).View(), "Delete")
+	assert.True(t, keys.Delete.Enabled(), "the shared keymap must stay untouched")
+
+	suite.help.SetDeleteEnabled(true)
+
+	assert.Contains(t, suite.help.View(), "Delete")
+	assert.Contains(t, NewHelpModal(suite.help).View(), "Delete")
+}
+
 func (suite *HelpTestSuite) TestUpdate() {
 	t := suite.T()
 	msg := tea.KeyPressMsg{Code: tea.KeyDown}

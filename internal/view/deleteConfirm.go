@@ -1,6 +1,7 @@
 package view
 
 import (
+	"fmt"
 	"smm/internal/client"
 	"smm/internal/ui"
 	"strings"
@@ -36,10 +37,17 @@ const (
 	focusDelete
 )
 
-func NewDeleteSecretConfirm(secretName string, fullPath client.SecretRef) *DeleteConfirm {
+// NewDeleteSecretConfirm asks before deleting a secret. recoveryDays is the
+// provider's recovery window; zero means the deletion is immediate.
+func NewDeleteSecretConfirm(secretName string, fullPath client.SecretRef, recoveryDays int) *DeleteConfirm {
+	title, message := "Delete Secret?", secretName
+	if recoveryDays > 0 {
+		title = "Schedule Secret Deletion?"
+		message = fmt.Sprintf("%s\n\n  Deleted in %d days; recoverable until then", secretName, recoveryDays)
+	}
 	return &DeleteConfirm{
-		title:   "Delete Secret?",
-		message: secretName,
+		title:   title,
+		message: message,
 		msg: DeleteConfirmMsg{
 			FullPath: fullPath,
 			Type:     DeleteSecret,

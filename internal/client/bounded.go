@@ -18,6 +18,10 @@ func Bounded(inner Client, timeout time.Duration) Client {
 	return bounded{inner: inner, timeout: timeout}
 }
 
+func (b bounded) Capabilities() Capabilities {
+	return b.inner.Capabilities()
+}
+
 func (b bounded) Close() error {
 	return b.inner.Close()
 }
