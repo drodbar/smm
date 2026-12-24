@@ -12,10 +12,23 @@ import (
 const DefaultProjectType = "gcp"
 
 type Project struct {
-	ID   string       `yaml:"id" json:"id"`
-	Type string       `yaml:"type" json:"type"`
-	GCP  *GCPSettings `yaml:"gcp,omitempty" json:"gcp,omitempty"`
-	AWS  *AWSSettings `yaml:"aws,omitempty" json:"aws,omitempty"`
+	ID   string        `yaml:"id" json:"id"`
+	Type string        `yaml:"type" json:"type"`
+	GCP  *GCPSettings  `yaml:"gcp,omitempty" json:"gcp,omitempty"`
+	AWS  *AWSSettings  `yaml:"aws,omitempty" json:"aws,omitempty"`
+	File *FileSettings `yaml:"file,omitempty" json:"file,omitempty"`
+}
+
+type FileSettings struct {
+	Paths []FilePattern `yaml:"paths" json:"paths"`
+}
+
+type FilePattern struct {
+	Pattern string `yaml:"pattern" json:"pattern"`
+	// viper decodes with mapstructure, which ignores yaml tags and cannot match
+	// the underscore on its own.
+	FileTypes []string `yaml:"file_types" json:"file_types" mapstructure:"file_types"`
+	Name      string   `yaml:"name,omitempty" json:"name,omitempty"`
 }
 
 type GCPSettings struct {

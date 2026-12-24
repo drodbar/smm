@@ -41,6 +41,13 @@ projects:
     aws:
       profile: default
       region: eu-west-1
+  - id: env
+    type: file
+    file:
+      paths:
+        - pattern: /srv/*/
+          file_types: [".env", ".env.*"]
+          name: "[.] fileName"
   - id: typo
     type: gpc
 `)
@@ -55,6 +62,11 @@ projects:
 	assert.Equal(t,
 		Project{ID: "prod", Type: "aws", AWS: &AWSSettings{Profile: "default", Region: "eu-west-1"}},
 		getProject(t, "prod"))
+	assert.Equal(t,
+		Project{ID: "env", Type: "file", File: &FileSettings{Paths: []FilePattern{
+			{Pattern: "/srv/*/", FileTypes: []string{".env", ".env.*"}, Name: "[.] fileName"},
+		}}},
+		getProject(t, "env"))
 }
 
 func TestGetProjectReportsMalformedConfig(t *testing.T) {

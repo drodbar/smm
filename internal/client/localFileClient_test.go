@@ -8,8 +8,10 @@ import (
 	"testing"
 )
 
+var testPaths = []PathConfig{{Pattern: "/nonexistent/*/", FileTypes: []string{".env", ".env.*"}, Name: "[.] fileName"}}
+
 func TestNewLocalFileClient(t *testing.T) {
-	client, err := NewLocalFileClient("test-local-project")
+	client, err := NewLocalFileClient("test-local-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
@@ -35,7 +37,7 @@ func TestLocalFileClient_Interface(t *testing.T) {
 }
 
 func TestLocalFileClient_Secrets(t *testing.T) {
-	client, err := NewLocalFileClient("test-local-project")
+	client, err := NewLocalFileClient("test-local-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
@@ -59,7 +61,7 @@ func TestLocalFileClient_Secrets(t *testing.T) {
 }
 
 func TestLocalFileClient_CreateSecretInfo(t *testing.T) {
-	client, err := NewLocalFileClient("test-project")
+	client, err := NewLocalFileClient("test-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
@@ -117,7 +119,7 @@ func TestLocalFileClient_DestroyVersionIsUnsupported(t *testing.T) {
 }
 
 func TestLocalFileClient_GetSecretVersions(t *testing.T) {
-	client, err := NewLocalFileClient("test-project")
+	client, err := NewLocalFileClient("test-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
@@ -162,7 +164,7 @@ func TestLocalFileClient_GetSecretVersions(t *testing.T) {
 }
 
 func TestLocalFileClient_GetSecret(t *testing.T) {
-	client, err := NewLocalFileClient("test-project")
+	client, err := NewLocalFileClient("test-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}
@@ -312,7 +314,7 @@ func TestLocalFileClient_FileMatchesType(t *testing.T) {
 
 // TestLocalFileClient_CreateSecretInfoWithNewName tests the complete integration
 func TestLocalFileClient_CreateSecretInfoWithNewName(t *testing.T) {
-	client, err := NewLocalFileClient("test-project")
+	client, err := NewLocalFileClient("test-project", testPaths)
 	if err != nil {
 		t.Fatalf("Failed to create LocalFileClient: %v", err)
 	}

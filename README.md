@@ -162,13 +162,20 @@ Configuration structure:
 ```yaml
 projects:                               # List of projects
   - id: "my-gcp-project-1"
-    type: "gcp"                         # Provider: "gcp" (default) or "fake" (demo data)
+    type: "gcp"                         # Provider: "gcp" (default), "file" or "fake" (demo data)
   - id: "my-gcp-project-2"  
     type: "gcp"
   - id: "prod"                          # Display name
     type: "gcp"
     gcp:                                # Optional; project defaults to the id
       project: "my-gcp-project-prod"
+  - id: "env-files"
+    type: "file"                        # Every matching file is a secret
+    file:
+      paths:                            # Required; at least one pattern
+        - pattern: "/srv/services/*/"   # Directories to scan; * matches one level
+          file_types: [".env", ".env.*"] # ".x" matches names ending in .x; others are globs
+          name: "[.] fileName"          # Optional; [.] is the file's directory, [..] its parent
   - id: "demo"
     type: "fake"
 selected: "my-gcp-project-1"            # Currently selected project
@@ -180,6 +187,14 @@ logPath: "/path/to/log/file"            # Log file path (optional)
 - An unknown `type` or an invalid entry is reported as an error in the project selector
 - The `selected` field remembers your last used project  
 - `logPath` is optional - leave empty to disable logging
+
+### File provider (`file`)
+
+A `file` project lists every file matched by its `paths` patterns as a secret, named after the file (or after `name`, e.g. `[billing] .env`).
+
+- Files are read and written as-is and **unencrypted**; saving overwrites the file and first copies the old content to a `.smm-backups` folder next to it
+- Each secret has a single version; deleting a secret deletes the file immediately
+- New secrets are created in the directory of the first pattern, with the extension of its first file type
 
 ## Contributing
 

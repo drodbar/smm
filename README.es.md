@@ -162,13 +162,20 @@ Estructura de configuración:
 ```yaml
 projects:                               # Lista de proyectos
   - id: "mi-proyecto-gcp-1"
-    type: "gcp"                         # Proveedor: "gcp" (por defecto) o "fake" (datos de demo)
+    type: "gcp"                         # Proveedor: "gcp" (por defecto), "file" o "fake" (datos de demo)
   - id: "mi-proyecto-gcp-2"
     type: "gcp"  
   - id: "prod"                          # Nombre visible
     type: "gcp"
     gcp:                                # Opcional; por defecto el proyecto es el id
       project: "mi-proyecto-gcp-prod"
+  - id: "env-files"
+    type: "file"                        # Cada archivo que coincide es un secreto
+    file:
+      paths:                            # Obligatorio; al menos un patrón
+        - pattern: "/srv/services/*/"   # Directorios a escanear; * coincide con un nivel
+          file_types: [".env", ".env.*"] # ".x" coincide con nombres que acaban en .x; el resto son globs
+          name: "[.] fileName"          # Opcional; [.] es el directorio del archivo, [..] su padre
   - id: "demo"
     type: "fake"
 selected: "mi-proyecto-gcp-1"            # Proyecto actualmente seleccionado
@@ -180,6 +187,14 @@ logPath: "/ruta/al/archivo/log"          # Ruta del archivo de log (opcional)
 - Un `type` desconocido o una entrada inválida se muestra como error en el selector de proyecto
 - El campo `selected` recuerda tu último proyecto usado
 - `logPath` es opcional - déjalo vacío para deshabilitar el logging
+
+### Proveedor de archivos (`file`)
+
+Un proyecto `file` lista como secreto cada archivo que coincide con sus patrones `paths`, con el nombre del archivo (o según `name`, p. ej. `[billing] .env`).
+
+- Los archivos se leen y escriben tal cual y **sin cifrar**; al guardar se sobrescribe el archivo, copiando antes el contenido anterior a una carpeta `.smm-backups` junto a él
+- Cada secreto tiene una única versión; borrar un secreto borra el archivo inmediatamente
+- Los secretos nuevos se crean en el directorio del primer patrón, con la extensión de su primer tipo de archivo
 
 ## Contribuir
 

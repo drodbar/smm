@@ -31,30 +31,8 @@ type PathConfig struct {
 	Name      string   `yaml:"name"`       // Optional name pattern for secrets, e.g., "[...] fileName" where ... represents directory levels
 }
 
-// NewLocalFileClient creates a new local file client with hardcoded configuration
-// Following the plan, we start with hardcoded paths for initial implementation
-func NewLocalFileClient(projectID string) (*LocalFileClient, error) {
-	log.Info().Str("projectID", projectID).Msg("Creating LocalFileClient")
-
-	// Hardcoded configuration as specified in the plan
-	// Using paths within the SMM project for testing
-	config := LocalClientConfig{
-		Paths: []PathConfig{
-			{
-				Pattern:   "/home/felipe/Seafile/civitatis/tilt/tilts/*/",
-				FileTypes: []string{".env", ".env.*"},
-				Name:      "[.] fileName", // Example: [calendar-service] .env.tilt
-			},
-		},
-	}
-
-	client := &LocalFileClient{
-		projectID: projectID,
-		config:    config,
-	}
-
-	log.Info().Str("projectID", projectID).Msg("LocalFileClient initialized")
-	return client, nil
+func NewLocalFileClient(projectID string, paths []PathConfig) (*LocalFileClient, error) {
+	return &LocalFileClient{projectID: projectID, config: LocalClientConfig{Paths: paths}}, nil
 }
 
 // scanFiles discovers all files matching the configured patterns
