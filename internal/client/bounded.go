@@ -38,13 +38,7 @@ func (b bounded) GetSecretInfo(ctx context.Context, ref SecretRef) (SecretInfo, 
 	return b.inner.GetSecretInfo(ctx, ref)
 }
 
-func (b bounded) SearchInSecrets(ctx context.Context, query string) ([]SecretInfo, error) {
-	ctx, cancel := context.WithTimeout(ctx, b.timeout)
-	defer cancel()
-	return b.inner.SearchInSecrets(ctx, query)
-}
-
-func (b bounded) CreateSecret(ctx context.Context, name string) error {
+func (b bounded) CreateSecret(ctx context.Context, name string) (SecretInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
 	defer cancel()
 	return b.inner.CreateSecret(ctx, name)

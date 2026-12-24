@@ -139,8 +139,12 @@ func (f FakeClient) GetSecretVersion(_ context.Context, ref SecretRef, id Versio
 	return f.createJsonSecretVersion(secretName, version), nil
 }
 
-func (f FakeClient) CreateSecret(_ context.Context, name string) error {
-	return nil
+func (f FakeClient) CreateSecret(_ context.Context, name string) (SecretInfo, error) {
+	return SecretInfo{
+		Name:       name,
+		FullPath:   SecretRef("projects/test-project/secrets/" + name),
+		CreateTime: time.Now(),
+	}, nil
 }
 
 func (f FakeClient) Close() error {
@@ -164,35 +168,6 @@ func (f FakeClient) DestroySecretVersion(_ context.Context, ref SecretRef, id Ve
 
 func (f FakeClient) AddSecretVersion(_ context.Context, ref SecretRef, payload []byte) error {
 	return nil
-}
-
-func (f FakeClient) SearchInSecrets(_ context.Context, query string) ([]SecretInfo, error) {
-	seed := seedFromSecretName("search_" + query)
-	source := rand.NewPCG(uint64(seed), uint64(seed>>32))
-	rng := rand.New(source)
-	fk := faker.NewWithSeed(source)
-
-	numResults := 2 + rng.IntN(5)
-	results := make([]SecretInfo, numResults)
-
-	baseTime := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	for i := 0; i < numResults; i++ {
-		secretName := fmt.Sprintf("%s-%s-secret", query, fk.Lorem().Word())
-		timeOffset := time.Duration(rng.Int64N(int64(time.Hour * 24 * 365)))
-
-		results[i] = SecretInfo{
-			Name:       secretName,
-			FullPath:   SecretRef("projects/test-project/secrets/" + secretName),
-			CreateTime: baseTime.Add(timeOffset),
-			Metadata: labelsAndAnnotations(
-				map[string]string{"environment": "test", "type": "search-result"},
-				map[string]string{"description": fmt.Sprintf("Search result for: %s", query)},
-			),
-		}
-	}
-
-	return results, nil
 }
 
 func (f FakeClient) Secrets(_ context.Context) ([]SecretInfo, error) {

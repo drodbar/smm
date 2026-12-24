@@ -116,7 +116,7 @@ func TestBoundedGcpCallsReachTheProviderWithADeadline(t *testing.T) {
 	calls := map[string]func() error{
 		"Secrets":              func() error { _, err := gcp.Secrets(ctx); return err },
 		"GetSecretInfo":        func() error { _, err := gcp.GetSecretInfo(ctx, testSecretRef); return err },
-		"CreateSecret":         func() error { return gcp.CreateSecret(ctx, "new-secret") },
+		"CreateSecret":         func() error { _, err := gcp.CreateSecret(ctx, "new-secret"); return err },
 		"DeleteSecret":         func() error { return gcp.DeleteSecret(ctx, testSecretRef) },
 		"GetSecretVersions":    func() error { _, err := gcp.GetSecretVersions(ctx, testSecretRef); return err },
 		"GetSecret":            func() error { _, err := gcp.GetSecret(ctx, testSecretRef); return err },

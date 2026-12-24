@@ -45,14 +45,9 @@ func (r *recordingClient) GetSecretInfo(ctx context.Context, ref SecretRef) (Sec
 	return SecretInfo{}, nil
 }
 
-func (r *recordingClient) SearchInSecrets(ctx context.Context, query string) ([]SecretInfo, error) {
-	r.record(ctx, "SearchInSecrets")
-	return nil, nil
-}
-
-func (r *recordingClient) CreateSecret(ctx context.Context, name string) error {
+func (r *recordingClient) CreateSecret(ctx context.Context, name string) (SecretInfo, error) {
 	r.record(ctx, "CreateSecret")
-	return nil
+	return SecretInfo{}, nil
 }
 
 func (r *recordingClient) DeleteSecret(ctx context.Context, ref SecretRef) error {
@@ -85,11 +80,10 @@ func (r *recordingClient) DestroySecretVersion(ctx context.Context, ref SecretRe
 	return nil
 }
 
-const providerCalls = 10
+const providerCalls = 9
 
 func callEveryMethod(ctx context.Context, c Client) {
 	c.Secrets(ctx)
-	c.SearchInSecrets(ctx, "query")
 	c.GetSecretInfo(ctx, "ref")
 	c.CreateSecret(ctx, "name")
 	c.DeleteSecret(ctx, "ref")

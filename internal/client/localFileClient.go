@@ -454,9 +454,9 @@ func (l *LocalFileClient) GetSecretVersion(ctx context.Context, secretName Secre
 }
 
 // CreateSecret creates a new empty file for the given secret name
-func (l *LocalFileClient) CreateSecret(_ context.Context, name string) error {
+func (l *LocalFileClient) CreateSecret(_ context.Context, name string) (SecretInfo, error) {
 	if len(l.config.Paths) == 0 {
-		return fmt.Errorf("no configured paths for LocalFileClient")
+		return SecretInfo{}, fmt.Errorf("no configured paths for LocalFileClient")
 	}
 
 	baseDir := strings.Replace(l.config.Paths[0].Pattern, "*", "", -1)
@@ -469,16 +469,16 @@ func (l *LocalFileClient) CreateSecret(_ context.Context, name string) error {
 
 	filePath := filepath.Join(baseDir, name+fileExt)
 	if err := os.MkdirAll(baseDir, 0755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", baseDir, err)
+		return SecretInfo{}, fmt.Errorf("failed to create directory %s: %w", baseDir, err)
 	}
 
 	emptyData := []byte{}
 	if err := os.WriteFile(filePath, emptyData, 0644); err != nil {
-		return fmt.Errorf("failed to create file %s: %w", filePath, err)
+		return SecretInfo{}, fmt.Errorf("failed to create file %s: %w", filePath, err)
 	}
 
 	log.Info().Str("secret", name).Str("path", filePath).Msg("Created empty secret file")
-	return nil
+	return l.createSecretInfo(filePath)
 }
 
 // AddSecretVersion creates a new version of a secret by overwriting the file
@@ -515,39 +515,6 @@ func (l *LocalFileClient) AddSecretVersion(_ context.Context, secretName SecretR
 		Int("size", len(payload)).Msg("Secret version added (file overwritten)")
 
 	return nil
-}
-
-// SearchInSecrets searches for the given query within the content of all files
-func (l *LocalFileClient) SearchInSecrets(_ context.Context, query string) ([]SecretInfo, error) {
-	secrets, err := l.scanFiles()
-	if err != nil {
-		return nil, fmt.Errorf("failed to scan files: %w", err)
-	}
-
-	var matchingSecrets []SecretInfo
-	query = strings.ToLower(query)
-
-	for _, secretInfo := range secrets {
-		// Search in filename first
-		if strings.Contains(strings.ToLower(secretInfo.Name), query) {
-			matchingSecrets = append(matchingSecrets, secretInfo)
-			continue
-		}
-
-		// Search in file content
-		content, err := os.ReadFile(string(secretInfo.FullPath))
-		if err != nil {
-			log.Debug().Err(err).Str("file", string(secretInfo.FullPath)).Msg("Failed to read file for search")
-			continue
-		}
-
-		if strings.Contains(strings.ToLower(string(content)), query) {
-			matchingSecrets = append(matchingSecrets, secretInfo)
-		}
-	}
-
-	log.Debug().Str("query", query).Int("matches", len(matchingSecrets)).Msg("Search completed")
-	return matchingSecrets, nil
 }
 
 // findSecretPath finds the full file path for a given secret name

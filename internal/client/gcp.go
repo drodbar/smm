@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"path/filepath"
-	"strings"
-	"sync"
 
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
@@ -135,7 +133,7 @@ func (g *Gcp) accessVersion(ctx context.Context, ref SecretRef, version string) 
 	return result.Payload.Data, nil
 }
 
-func (g *Gcp) CreateSecret(ctx context.Context, name string) error {
+func (g *Gcp) CreateSecret(ctx context.Context, name string) (SecretInfo, error) {
 	parent := fmt.Sprintf("projects/%s", g.projectID)
 	req := &secretmanagerpb.CreateSecretRequest{
 		Parent:   parent,
@@ -149,12 +147,12 @@ func (g *Gcp) CreateSecret(ctx context.Context, name string) error {
 		},
 	}
 
-	_, err := g.client.CreateSecret(ctx, req)
+	secret, err := g.client.CreateSecret(ctx, req)
 	if err != nil {
-		return fmt.Errorf("failed to create secret %q: %w", name, err)
+		return SecretInfo{}, fmt.Errorf("failed to create secret %q: %w", name, err)
 	}
 	log.Info().Msgf("Created secret: %s", name)
-	return nil
+	return secretInfoFrom(secret), nil
 }
 
 func (g *Gcp) AddSecretVersion(ctx context.Context, ref SecretRef, payload []byte) error {
@@ -175,38 +173,6 @@ func (g *Gcp) AddSecretVersion(ctx context.Context, ref SecretRef, payload []byt
 	}
 	log.Info().Msgf("Added secret version: %s\n", result.Name)
 	return nil
-}
-
-func (g *Gcp) SearchInSecrets(ctx context.Context, query string) ([]SecretInfo, error) {
-	secretInfos, err := g.Secrets(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var foundSecrets []SecretInfo
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	for _, secretInfo := range secretInfos {
-		wg.Add(1)
-		go func(secretInfo SecretInfo) {
-			defer wg.Done()
-			secretData, err := g.GetSecret(ctx, secretInfo.FullPath)
-			if err != nil {
-				log.Error().Err(err).Str("secret", string(secretInfo.FullPath)).Msg("failed to get secret during search")
-				return
-			}
-
-			if strings.Contains(string(secretData), query) {
-				mu.Lock()
-				foundSecrets = append(foundSecrets, secretInfo)
-				mu.Unlock()
-			}
-		}(secretInfo)
-	}
-
-	wg.Wait()
-	return foundSecrets, nil
 }
 
 func (g *Gcp) Capabilities() Capabilities {

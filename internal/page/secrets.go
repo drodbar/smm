@@ -20,7 +20,7 @@ import (
 )
 
 type Secrets struct {
-	gcp        client.Client
+	gcp        view.Catalog
 	components secretsComponents
 	Modal      view.Modal
 	ListWidth  int
@@ -149,9 +149,12 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 	case SecretsLoadedMsg:
 		s.components.list.SetSecrets(msg.Secrets)
 	case view.SearchMessage:
-		s.components.list.DeepSearch(msg.Query, s.gcp)
+		unreadable := s.components.list.DeepSearch(msg.Query, s.gcp)
 		s.Modal = nil
 		s.components.detail.SetFilteredValue(msg.Query)
+		if unreadable > 0 {
+			s.components.toast.SetText(fmt.Sprintf("Search skipped %d unreadable secrets", unreadable))
+		}
 	case view.CreateSecretsMessage:
 		s.Modal = nil
 		names := msg.Names
@@ -165,7 +168,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 		}
 		var toastText string
 		if len(names) == 1 {
-			err := s.gcp.CreateSecret(context.Background(), names[0])
+			_, err := s.gcp.CreateSecret(context.Background(), names[0])
 			if err != nil {
 				log.Error().Err(err).Msg("Error creating secret")
 				s.components.toast.SetText("Error creating secret")
@@ -175,7 +178,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 		} else {
 			var created, failed int
 			for _, name := range names {
-				if err := s.gcp.CreateSecret(context.Background(), name); err != nil {
+				if _, err := s.gcp.CreateSecret(context.Background(), name); err != nil {
 					failed++
 					log.Error().Err(err).Str("secret", name).Msg("Error creating secret")
 				} else {
@@ -392,12 +395,19 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						s.components.detail.ClearCursor()
 						return nil
 					}
+					toastText := "Secrets refreshed"
+					if s.gcp != nil {
+						if err := s.gcp.Refresh(context.Background()); err != nil {
+							log.Error().Err(err).Msg("Error refreshing secrets")
+							toastText = "Error refreshing secrets"
+						}
+					}
 					s.Init()
 					resizeCmd := func() tea.Msg {
 						return view.ResizeMessage{}
 					}
 					cmds = append(cmds, resizeCmd)
-					s.components.toast.SetText("Secrets refreshed")
+					s.components.toast.SetText(toastText)
 					s.components.list.SearchQuery = ""
 					s.components.detail.SetFilteredValue("")
 				case "ctrl+f":
@@ -550,7 +560,7 @@ func (s *Secrets) readSecret(item view.Secret) ([]byte, error) {
 	return s.gcp.GetSecret(context.Background(), item.FullPath())
 }
 
-func NewSecrets(gcp client.Client, selected int) *Secrets {
+func NewSecrets(gcp view.Catalog, selected int) *Secrets {
 	page := &Secrets{gcp: gcp, ListWidth: 31}
 	page.build(nil)
 	page.Select(selected)
@@ -561,7 +571,7 @@ func (s *Secrets) Init() {
 	s.build(s.gcp)
 }
 
-func (s *Secrets) build(source client.Client) {
+func (s *Secrets) build(source view.Catalog) {
 	secretList := view.NewSecretsList(50, 50, source)
 	secretView := view.NewSecretView(50, 50)
 	help := view.NewHelp()

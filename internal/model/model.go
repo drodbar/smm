@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 
+	"smm/internal/catalog"
 	"smm/internal/client"
 	"smm/internal/config"
 	"smm/internal/page"
@@ -22,7 +23,7 @@ type Page interface {
 
 type Model struct {
 	err       error
-	gcp       client.Client
+	gcp       view.Catalog
 	width     int
 	height    int
 	page      Page
@@ -160,7 +161,7 @@ func (m *Model) setProjectId(projectId string) error {
 		return err
 	}
 	m.Close()
-	m.gcp = newClient
+	m.gcp = catalog.New(newClient)
 	m.projectCtx, m.cancelProject = context.WithCancel(context.Background())
 	m.ProjectId = projectId
 

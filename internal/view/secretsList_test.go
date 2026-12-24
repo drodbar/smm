@@ -9,6 +9,7 @@ import (
 	"github.com/jaswdr/faker/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
+	"smm/internal/catalog"
 	client "smm/internal/client"
 )
 
@@ -16,7 +17,7 @@ type SecretsListTestSuite struct {
 	suite.Suite
 	fake        faker.Faker
 	secretsList SecretsList
-	mockClient  client.FakeClient
+	mockClient  *catalog.Catalog
 	width       int
 	height      int
 }
@@ -25,7 +26,7 @@ func (suite *SecretsListTestSuite) SetupTest() {
 	suite.fake = faker.New()
 	suite.width = 80
 	suite.height = 24
-	suite.mockClient, _ = client.NewFakeClient("test-project")
+	suite.mockClient = catalog.New(client.FakeClient{})
 	suite.secretsList = NewSecretsList(suite.width, suite.height, suite.mockClient)
 }
 
@@ -125,7 +126,7 @@ func (suite *SecretsListTestSuite) TestSecretHash() {
 
 func (suite *SecretsListTestSuite) TestNewSecretsList() {
 	t := suite.T()
-	mockClient, _ := client.NewFakeClient("test-project")
+	mockClient := catalog.New(client.FakeClient{})
 
 	secretsList := NewSecretsList(100, 50, mockClient)
 
@@ -285,8 +286,6 @@ func (suite *SecretsListTestSuite) TestDelVersionItems_NoVersions() {
 
 func (suite *SecretsListTestSuite) TestDeepSearch() {
 	t := suite.T()
-	// FakeClient will return predefined results for search
-
 	// Test with query
 	suite.secretsList.DeepSearch("query", suite.mockClient)
 	assert.Equal(t, "query", suite.secretsList.SearchQuery)

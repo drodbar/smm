@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"testing"
 
+	"smm/internal/catalog"
 	"smm/internal/client"
 	"smm/internal/view"
 
@@ -41,7 +42,7 @@ func (awsLikeClient) DestroySecretVersion(context.Context, client.SecretRef, cli
 var ctrlD = tea.KeyPressMsg{Code: 'd', Mod: tea.ModCtrl}
 
 func loadedSecrets(c client.Client) *Secrets {
-	s := NewSecrets(c, 0)
+	s := NewSecrets(catalog.New(c), 0)
 	s.Init()
 	return s
 }

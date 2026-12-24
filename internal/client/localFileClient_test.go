@@ -197,64 +197,6 @@ func TestLocalFileClient_GetSecret(t *testing.T) {
 	}
 }
 
-func TestLocalFileClient_SearchInSecrets(t *testing.T) {
-	client, err := NewLocalFileClient("test-project")
-	if err != nil {
-		t.Fatalf("Failed to create LocalFileClient: %v", err)
-	}
-
-	// Create temporary files for testing
-	tmpDir := t.TempDir()
-
-	// File 1: Contains "database"
-	testFile1 := filepath.Join(tmpDir, "db.env")
-	testContent1 := "DATABASE_URL=localhost:5432"
-	err = os.WriteFile(testFile1, []byte(testContent1), 0644)
-	if err != nil {
-		t.Fatalf("Failed to create test file 1: %v", err)
-	}
-
-	// File 2: Contains "api"
-	testFile2 := filepath.Join(tmpDir, "api.env")
-	testContent2 := "API_KEY=secret123"
-	err = os.WriteFile(testFile2, []byte(testContent2), 0644)
-	if err != nil {
-		t.Fatalf("Failed to create test file 2: %v", err)
-	}
-
-	// In the simplified implementation, we need to modify the client config to scan the temp directory
-	client.config = LocalClientConfig{
-		Paths: []PathConfig{
-			{
-				Pattern:   tmpDir + "/",
-				FileTypes: []string{".env"},
-			},
-		},
-	}
-
-	// Search for "database" - should find file 1
-	results, err := client.SearchInSecrets(context.Background(), "database")
-	if err != nil {
-		t.Fatalf("SearchInSecrets failed: %v", err)
-	}
-
-	if len(results) != 1 {
-		t.Errorf("Expected 1 result for 'database', got %d", len(results))
-	} else if results[0].Name != "db.env" {
-		t.Errorf("Expected result 'db.env', got '%s'", results[0].Name)
-	}
-
-	// Search for "api" - should find file 2 by both filename and content
-	results, err = client.SearchInSecrets(context.Background(), "api")
-	if err != nil {
-		t.Fatalf("SearchInSecrets failed: %v", err)
-	}
-
-	if len(results) != 1 { // Should find api.env (matches filename, so doesn't check content)
-		t.Errorf("Expected 1 result for 'api', got %d", len(results))
-	}
-}
-
 // TestLocalFileClient_GenerateSecretName tests the new secret naming functionality
 func TestLocalFileClient_GenerateSecretName(t *testing.T) {
 	client := &LocalFileClient{}

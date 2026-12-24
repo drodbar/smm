@@ -139,6 +139,7 @@ func TestFailedSwitchKeepsOldClient(t *testing.T) {
 	require.NotNil(t, reload)
 	m.Update(reload())
 
+	assert.Equal(t, 1, built["one"].lists, "the catalog kept the listing")
 	assert.Contains(t, m.page.View(), "one-secret")
 }
 

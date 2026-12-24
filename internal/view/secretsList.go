@@ -86,13 +86,21 @@ func (t *Secret) SetIndex(index int) {
 	t.index = index
 }
 
+// Catalog is the project's secrets as the views and pages use them;
+// *catalog.Catalog implements it.
+type Catalog interface {
+	client.Client
+	Refresh(ctx context.Context) error
+	Search(ctx context.Context, query string) (matches []client.SecretInfo, unreadable int, err error)
+}
+
 type SecretsList struct {
 	teaView     list.Model
 	IsFocused   bool
 	SearchQuery string
 }
 
-func NewSecretsList(width, height int, gcp client.Client) SecretsList {
+func NewSecretsList(width, height int, gcp Catalog) SecretsList {
 	dl := NewListDelegate()
 	dl.Styles.SelectedTitle = ui.StyleSelected()
 	dl.Styles.NormalTitle = ui.StyleUnselected()
@@ -269,7 +277,8 @@ func (sl *SecretsList) ResetFilter() {
 	sl.teaView.ResetFilter()
 }
 
-func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
+// DeepSearch reports how many secrets could not be read, and so not searched.
+func (sl *SecretsList) DeepSearch(query string, gcp Catalog) (unreadable int) {
 
 	var secretList []list.Item
 
@@ -277,17 +286,18 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 		secretInfos, err := gcp.Secrets(context.Background())
 		if err != nil {
 			log.Error().Err(err).Msg("failed to fetch secrets")
-			return
+			return 0
 		}
 		for _, secretInfo := range secretInfos {
 			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
 	} else {
-		searchResults, err := gcp.SearchInSecrets(context.Background(), query)
+		searchResults, failed, err := gcp.Search(context.Background(), query)
 		if err != nil {
 			log.Error().Err(err).Msg("failed to search secrets")
-			return
+			return 0
 		}
+		unreadable = failed
 		for _, secretInfo := range searchResults {
 			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
@@ -296,6 +306,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp client.Client) {
 	sl.SearchQuery = query
 
 	sl.teaView.SetItems(secretList)
+	return unreadable
 }
 
 func (sl *SecretsList) ToggleFocus() {

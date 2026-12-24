@@ -16,13 +16,13 @@ type VersionID string
 // errors.ErrUnsupported. Close releases the adapter's resources; the Client
 // must not be used afterwards.
 //
-// Adapters are stateless SDK translation: every call hits the provider.
+// Adapters are stateless SDK translation: every call hits the provider. Caching
+// and search live in package catalog.
 type Client interface {
 	Capabilities() Capabilities
 	Secrets(ctx context.Context) ([]SecretInfo, error)
-	SearchInSecrets(ctx context.Context, query string) ([]SecretInfo, error)
 	GetSecretInfo(ctx context.Context, ref SecretRef) (SecretInfo, error)
-	CreateSecret(ctx context.Context, name string) error
+	CreateSecret(ctx context.Context, name string) (SecretInfo, error)
 	DeleteSecret(ctx context.Context, ref SecretRef) error
 	GetSecretVersions(ctx context.Context, ref SecretRef) ([]Version, error)
 	GetSecret(ctx context.Context, ref SecretRef) ([]byte, error)
