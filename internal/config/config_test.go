@@ -126,3 +126,31 @@ func TestSaveRoundTripsSettingsWithoutAddingEmptyBlocks(t *testing.T) {
 	loadYAML(t, string(written))
 	assert.Equal(t, "real", getProject(t, "alias").GCPProject())
 }
+
+func TestAddProjectKeepsSettingsAndRefusesExistingIds(t *testing.T) {
+	loadYAML(t, "projects:\n  - id: demo\n    type: fake\n")
+
+	require.NoError(t, AddProject(Project{ID: "prod", Type: "aws", AWS: &AWSSettings{}}))
+	err := AddProject(Project{ID: "demo", Type: "yaml", YAML: &YAMLSettings{Path: "/tmp/s.yaml"}})
+
+	assert.ErrorContains(t, err, `project "demo" already exists`)
+	assert.Equal(t, "fake", getProject(t, "demo").Type)
+	assert.Equal(t, &AWSSettings{}, getProject(t, "prod").AWS)
+
+	file := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, viper.WriteConfigAs(file))
+	written, err := os.ReadFile(file)
+	require.NoError(t, err)
+	loadYAML(t, string(written))
+	assert.NotNil(t, getProject(t, "prod").AWS, string(written))
+}
+
+func TestAddProjectLeavesMalformedConfigUntouched(t *testing.T) {
+	loadYAML(t, "projects:\n  - id: broken\n    gcp: not-a-map\n")
+	before := viper.Get("projects")
+
+	err := AddProject(Project{ID: "new", Type: "fake"})
+
+	assert.ErrorContains(t, err, "invalid projects config")
+	assert.Equal(t, before, viper.Get("projects"))
+}

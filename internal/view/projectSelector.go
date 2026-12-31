@@ -5,6 +5,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lipgloss "charm.land/lipgloss/v2"
 	"smm/internal/config"
+	"smm/internal/provider"
 )
 
 type ProjectSelectedMessage struct {
@@ -19,6 +20,7 @@ type ProjectSelector struct {
 	teaView    textinput.Model
 	alertText  string
 	alertStyle lipgloss.Style
+	hintStyle  lipgloss.Style
 }
 
 func NewProjectSelectorModal() *ProjectSelector {
@@ -28,14 +30,16 @@ func NewProjectSelectorModal() *ProjectSelector {
 	projectId.SetSuggestions(config.GetProjectIDs())
 	projectId.Placeholder = ""
 	projectId.Focus()
-	projectId.CharLimit = 128
+	projectId.CharLimit = 512
 	projectId.SetWidth(32)
 
 	alertStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#FF6B6B")).
 		Bold(true)
 
-	return &ProjectSelector{teaView: projectId, alertStyle: alertStyle}
+	hintStyle := lipgloss.NewStyle().Faint(true)
+
+	return &ProjectSelector{teaView: projectId, alertStyle: alertStyle, hintStyle: hintStyle}
 }
 
 func (p *ProjectSelector) Init() tea.Cmd {
@@ -53,13 +57,18 @@ func (p *ProjectSelector) Update(msg tea.Msg) (Modal, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "enter":
+			projectId, _, err := provider.Resolve(p.teaView.Value())
+			if err != nil {
+				p.SetAlert(err.Error())
+				return p, nil
+			}
 
-			config.SetSelectedProject(p.teaView.Value())
-			config.AddProjectID(p.teaView.Value())
+			config.SetSelectedProject(projectId)
+			config.AddProjectID(projectId)
 			_ = config.Save()
 
 			cmd = func() tea.Msg {
-				return ProjectSelectedMessage{p.teaView.Value()}
+				return ProjectSelectedMessage{projectId}
 			}
 			cmds = append(cmds, cmd)
 		}
@@ -79,7 +88,7 @@ func (p *ProjectSelector) ClearAlert() {
 }
 
 func (p *ProjectSelector) View() string {
-	view := p.teaView.View()
+	view := lipgloss.JoinVertical(lipgloss.Left, p.teaView.View(), p.hintStyle.Render(provider.SpecUsage))
 
 	if p.alertText != "" {
 		alertView := p.alertStyle.

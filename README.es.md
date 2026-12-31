@@ -63,6 +63,7 @@ go build -o smm cmd/main.go
 ```bash
 ./smm                    # Usar proyecto por defecto
 ./smm -p PROJECT_ID      # Especificar proyecto
+./smm -p "notas yaml ~/secrets.yaml"   # Añadir un proyecto de otro proveedor y abrirlo
 ./smm -v                 # Mostrar información de la versión
 ```
 ## Controles de Teclado
@@ -213,11 +214,29 @@ logPath: "/ruta/al/archivo/log"          # Ruta del archivo de log (opcional)
 ```
 
 **Notas:**
-- Los proyectos se añaden automáticamente (como `gcp`) cuando cambias a ellos usando la tecla `p`
+- Al escribir un id nuevo en el selector de proyecto (tecla `p`) se añade como proyecto `gcp`; consulta [Añadir proyectos](#añadir-proyectos) para los demás proveedores
 - Proyectos `aws`: borrar un secreto lo programa con una ventana de recuperación de 30 días, no se puede destruir una versión individual, y los cambios hechos fuera de SMM pueden tardar hasta 5 minutos en aparecer en la lista
 - Un `type` desconocido o una entrada inválida se muestra como error en el selector de proyecto
 - El campo `selected` recuerda tu último proyecto usado
 - `logPath` es opcional - déjalo vacío para deshabilitar el logging
+
+### Añadir proyectos
+
+El selector de proyecto (tecla `p`) y la opción `-p` aceptan un id o `id tipo [ajustes]`:
+
+| Entrada                                | Resultado                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------- |
+| `mi-proyecto-gcp`                      | Abre el proyecto; un id nuevo se añade como `gcp`                      |
+| `prod gcp mi-proyecto-gcp-prod`        | Proyecto `gcp` `prod` que apunta a `mi-proyecto-gcp-prod`              |
+| `aws-prod aws [región] [perfil]`       | Proyecto `aws`; la región solo se puede omitir si AWS_REGION o el perfil la definen |
+| `local yaml ~/secrets.yaml`            | Proyecto `yaml` guardado en ese archivo                                |
+| `env-files file /srv/services/*/ .env` | Proyecto `file`: un patrón de directorios y uno o más tipos de archivo |
+| `demo fake`                            | Datos de demostración                                                  |
+
+- Las entradas a las que les falta un ajuste obligatorio (la ruta de `yaml`, el patrón y los tipos de archivo de `file`) o con un tipo desconocido se rechazan con un mensaje y no se guarda nada
+- Un id ya configurado solo se abre: `id tipo ...` con un id existente se rechaza y su entrada nunca se reescribe. Edita el archivo de configuración para cambiar un proyecto o usar las opciones que esta forma no cubre (varios patrones de `file`, `name`)
+- Los ajustes se separan con espacios, así que el patrón y los tipos de archivo de `file` no pueden contenerlos; la ruta de `yaml` sí
+- Con `-p`, pon todo el valor entre comillas. Un id suelto pasado con `-p` abre ese proyecto; un id que no está configurado se abre como `gcp` sin guardarse
 
 ### Proveedor de archivo YAML (`yaml`)
 

@@ -63,6 +63,7 @@ go build -o smm cmd/main.go
 ```bash
 ./smm                    # Use default project
 ./smm -p PROJECT_ID      # Specify project
+./smm -p "notes yaml ~/secrets.yaml"   # Add a project of another provider and open it
 ./smm -v                 # Show version information
 ```
 
@@ -213,11 +214,29 @@ logPath: "/path/to/log/file"            # Log file path (optional)
 ```
 
 **Notes:**
-- Projects are automatically added (as `gcp`) when you switch to them using the `p` key
+- Typing a new id in the project selector (`p` key) adds it as a `gcp` project; see [Adding projects](#adding-projects) for the other providers
 - `aws` projects: deleting a secret schedules it with a 30-day recovery window, a single version cannot be destroyed, and changes made outside SMM can take up to 5 minutes to show in the list
 - An unknown `type` or an invalid entry is reported as an error in the project selector
 - The `selected` field remembers your last used project  
 - `logPath` is optional - leave empty to disable logging
+
+### Adding projects
+
+The project selector (`p` key) and the `-p` option take either an id or `id type [settings]`:
+
+| Input                                  | Result                                                        |
+| -------------------------------------- | ------------------------------------------------------------- |
+| `my-gcp-project`                       | Opens the project; a new id is added as `gcp`                 |
+| `prod gcp my-gcp-project-prod`         | `gcp` project `prod` pointing at `my-gcp-project-prod`        |
+| `aws-prod aws [region] [profile]`      | `aws` project; the region can be left out only if AWS_REGION or the profile sets it |
+| `local yaml ~/secrets.yaml`            | `yaml` project stored in that file                            |
+| `env-files file /srv/services/*/ .env` | `file` project: a directory pattern and one or more file types |
+| `demo fake`                            | Demo data                                                     |
+
+- Entries missing a required setting (the `yaml` path, the `file` pattern and file types) or with an unknown type are rejected with a message and nothing is saved
+- An id that is already configured is only opened: `id type ...` for an existing id is rejected and its entry is never rewritten. Edit the config file to change a project or to use the options this form does not cover (several `file` patterns, `name`)
+- Settings are separated by spaces, so the `file` pattern and file types cannot contain them; a `yaml` path can
+- With `-p`, quote the whole value. A bare id passed with `-p` opens that project; an id that is not configured is opened as `gcp` without being saved
 
 ### YAML file provider (`yaml`)
 

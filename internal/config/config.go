@@ -114,21 +114,29 @@ func GetProjectIDs() []string {
 	return ids
 }
 
+// AddProjectID ignores AddProject's errors: an existing id is simply kept, and
+// on a malformed config saving a reset list would wipe the user's projects;
+// GetProject reports that error instead.
 func AddProjectID(projectId string) {
+	_ = AddProject(Project{ID: projectId, Type: DefaultProjectType})
+}
+
+// AddProject refuses an id that is already configured, so a spec typed for an
+// existing project never rewrites its entry.
+func AddProject(project Project) error {
 	var projects []Project
 	if err := viper.UnmarshalKey("projects", &projects); err != nil {
-		// Saving a reset list would wipe the user's config; GetProject reports the error.
-		return
+		return fmt.Errorf("invalid projects config: %w", err)
 	}
 
-	for _, project := range projects {
-		if project.ID == projectId {
-			return
+	for _, existing := range projects {
+		if existing.ID == project.ID {
+			return fmt.Errorf("project %q already exists", project.ID)
 		}
 	}
 
-	projects = append(projects, Project{ID: projectId, Type: DefaultProjectType})
-	viper.Set("projects", projects)
+	viper.Set("projects", append(projects, project))
+	return nil
 }
 
 // GetProject returns the configured entry for projectId. Ids that are not in
