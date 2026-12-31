@@ -23,7 +23,7 @@ type Page interface {
 
 type Model struct {
 	err       error
-	gcp       view.Catalog
+	catalog   view.Catalog
 	width     int
 	height    int
 	page      Page
@@ -67,11 +67,11 @@ func (m *Model) openProject(projectId string) tea.Cmd {
 }
 
 func (m *Model) loadSecrets() tea.Cmd {
-	if m.gcp == nil {
+	if m.catalog == nil {
 		return nil
 	}
 	m.loads++
-	source, ctx, load := m.gcp, m.projectCtx, m.loads
+	source, ctx, load := m.catalog, m.projectCtx, m.loads
 	m.page.Update(view.ShowToast{Text: "Loading secrets"})
 	return func() tea.Msg {
 		secrets, err := source.Secrets(ctx)
@@ -82,14 +82,14 @@ func (m *Model) loadSecrets() tea.Cmd {
 // Close cancels the current project's background work and releases its
 // client; call it once the program has quit.
 func (m *Model) Close() {
-	if m.gcp == nil {
+	if m.catalog == nil {
 		return
 	}
 	m.cancelProject()
-	if err := m.gcp.Close(); err != nil {
+	if err := m.catalog.Close(); err != nil {
 		log.Error().Err(err).Msg("failed to close secrets client")
 	}
-	m.gcp = nil
+	m.catalog = nil
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -126,7 +126,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) initialize() {
 	var selected page.CurrentSecret
 
-	m.page = page.NewSecrets(m.gcp, selected.Index())
+	m.page = page.NewSecrets(m.catalog, selected.Index())
 	m.page.Resize(m.width, m.height)
 }
 
@@ -161,7 +161,7 @@ func (m *Model) setProjectId(projectId string) error {
 		return err
 	}
 	m.Close()
-	m.gcp = catalog.New(newClient)
+	m.catalog = catalog.New(newClient)
 	m.projectCtx, m.cancelProject = context.WithCancel(context.Background())
 	m.ProjectId = projectId
 

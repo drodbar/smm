@@ -20,7 +20,7 @@ import (
 )
 
 type Secrets struct {
-	gcp        view.Catalog
+	catalog    view.Catalog
 	components secretsComponents
 	Modal      view.Modal
 	ListWidth  int
@@ -125,7 +125,7 @@ func (s *Secrets) Resize(width int, height int) {
 const versionDeleteUnsupported = "This provider cannot delete a single version"
 
 func (s *Secrets) canDelete(item view.Secret) bool {
-	return item.Type() != "version" || s.gcp.Capabilities().DestroyVersion
+	return item.Type() != "version" || s.catalog.Capabilities().DestroyVersion
 }
 
 func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
@@ -149,7 +149,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 	case SecretsLoadedMsg:
 		s.components.list.SetSecrets(msg.Secrets)
 	case view.SearchMessage:
-		unreadable := s.components.list.DeepSearch(msg.Query, s.gcp)
+		unreadable := s.components.list.DeepSearch(msg.Query, s.catalog)
 		s.Modal = nil
 		s.components.detail.SetFilteredValue(msg.Query)
 		if unreadable > 0 {
@@ -168,7 +168,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 		}
 		var toastText string
 		if len(names) == 1 {
-			_, err := s.gcp.CreateSecret(context.Background(), names[0])
+			_, err := s.catalog.CreateSecret(context.Background(), names[0])
 			if err != nil {
 				log.Error().Err(err).Msg("Error creating secret")
 				s.components.toast.SetText("Error creating secret")
@@ -178,7 +178,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 		} else {
 			var created, failed int
 			for _, name := range names {
-				if _, err := s.gcp.CreateSecret(context.Background(), name); err != nil {
+				if _, err := s.catalog.CreateSecret(context.Background(), name); err != nil {
 					failed++
 					log.Error().Err(err).Str("secret", name).Msg("Error creating secret")
 				} else {
@@ -206,7 +206,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			if msg.Result {
 				ref := newVersionMessage.CurrentSecret.FullPath()
 				log.Info().Msgf("Creating new secret based on %v", ref)
-				err := s.gcp.AddSecretVersion(context.Background(), ref, newVersionMessage.SecretData)
+				err := s.catalog.AddSecretVersion(context.Background(), ref, newVersionMessage.SecretData)
 				if err != nil {
 					log.Error().Msgf("Error creating new secret: %v", err)
 				}
@@ -217,14 +217,14 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			restoreMessage := msg.Msg.(RestoreSecretMsg)
 			if msg.Result {
 				log.Info().Msgf("Restoring secret %v version %v", restoreMessage.Title, restoreMessage.Version)
-				secretData, err := s.gcp.GetSecretVersion(context.Background(), restoreMessage.FullPath, restoreMessage.Version)
+				secretData, err := s.catalog.GetSecretVersion(context.Background(), restoreMessage.FullPath, restoreMessage.Version)
 				if err != nil {
 					log.Error().Err(err).Msg("Error getting secret version for restore")
 					s.components.toast.SetText("Error getting secret version")
 					return nil
 				}
 				log.Info().Msg("Restoring secret")
-				err = s.gcp.AddSecretVersion(context.Background(), restoreMessage.FullPath, secretData)
+				err = s.catalog.AddSecretVersion(context.Background(), restoreMessage.FullPath, secretData)
 				if err != nil {
 					log.Error().Msgf("Error creating new secret: %v", err)
 					s.components.toast.SetText("Error restoring secret")
@@ -241,17 +241,17 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 				var toastText string
 				switch deleteMsg.Type {
 				case view.DeleteSecret:
-					err := s.gcp.DeleteSecret(context.Background(), deleteMsg.FullPath)
+					err := s.catalog.DeleteSecret(context.Background(), deleteMsg.FullPath)
 					if err != nil {
 						log.Error().Err(err).Msg("Error deleting secret")
 						toastText = "Error deleting secret"
-					} else if s.gcp.Capabilities().DeleteRecoveryDays > 0 {
+					} else if s.catalog.Capabilities().DeleteRecoveryDays > 0 {
 						toastText = "Secret scheduled for deletion"
 					} else {
 						toastText = "Secret deleted"
 					}
 				case view.DeleteVersion:
-					err := s.gcp.DestroySecretVersion(context.Background(), deleteMsg.FullPath, deleteMsg.Version)
+					err := s.catalog.DestroySecretVersion(context.Background(), deleteMsg.FullPath, deleteMsg.Version)
 					if errors.Is(err, errors.ErrUnsupported) {
 						toastText = versionDeleteUnsupported
 					} else if err != nil {
@@ -337,7 +337,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						if selected.Type() == "current" {
 							deleted := s.components.list.DelVersionItems()
 							if !deleted {
-								versions, err := s.gcp.GetSecretVersions(context.Background(), selected.FullPath())
+								versions, err := s.catalog.GetSecretVersions(context.Background(), selected.FullPath())
 								if err != nil {
 									log.Error().Err(err).Msg("Error getting secret versions")
 									s.components.toast.SetText("Error getting secret versions")
@@ -363,7 +363,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						return nil
 					}
 					if selected.Type() == "current" {
-						s.Modal = view.NewDeleteSecretConfirm(selected.Title(), selected.FullPath(), s.gcp.Capabilities().DeleteRecoveryDays)
+						s.Modal = view.NewDeleteSecretConfirm(selected.Title(), selected.FullPath(), s.catalog.Capabilities().DeleteRecoveryDays)
 					} else {
 						s.Modal = view.NewDeleteVersionConfirm(
 							selected.Title(),
@@ -374,7 +374,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					cmds = append(cmds, s.Modal.Init())
 				case "c":
 					secretName := s.components.list.SelectedItem().FullPath()
-					data, err := s.gcp.GetSecret(context.Background(), secretName)
+					data, err := s.catalog.GetSecret(context.Background(), secretName)
 					if err != nil {
 						log.Error().Err(err).Msg("Error getting secret for clipboard")
 						s.components.toast.SetText("Error getting secret")
@@ -396,8 +396,8 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						return nil
 					}
 					toastText := "Secrets refreshed"
-					if s.gcp != nil {
-						if err := s.gcp.Refresh(context.Background()); err != nil {
+					if s.catalog != nil {
+						if err := s.catalog.Refresh(context.Background()); err != nil {
 							log.Error().Err(err).Msg("Error refreshing secrets")
 							toastText = "Error refreshing secrets"
 						}
@@ -419,7 +419,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 				case "i":
 					selected := s.components.list.SelectedItem()
 					if selected.FullPath() != "" {
-						secretInfo, err := s.gcp.GetSecretInfo(context.Background(), selected.FullPath())
+						secretInfo, err := s.catalog.GetSecretInfo(context.Background(), selected.FullPath())
 						if err != nil {
 							log.Error().Err(err).Msg("Error getting secret info")
 							s.components.toast.SetText("Error getting secret info")
@@ -557,20 +557,20 @@ func (s *Secrets) showSecret() tea.Cmd {
 
 func (s *Secrets) readSecret(item view.Secret) ([]byte, error) {
 	if item.Type() == "version" {
-		return s.gcp.GetSecretVersion(context.Background(), item.FullPath(), item.Version())
+		return s.catalog.GetSecretVersion(context.Background(), item.FullPath(), item.Version())
 	}
-	return s.gcp.GetSecret(context.Background(), item.FullPath())
+	return s.catalog.GetSecret(context.Background(), item.FullPath())
 }
 
-func NewSecrets(gcp view.Catalog, selected int) *Secrets {
-	page := &Secrets{gcp: gcp, ListWidth: 31}
+func NewSecrets(catalog view.Catalog, selected int) *Secrets {
+	page := &Secrets{catalog: catalog, ListWidth: 31}
 	page.build(nil)
 	page.Select(selected)
 	return page
 }
 
 func (s *Secrets) Init() {
-	s.build(s.gcp)
+	s.build(s.catalog)
 }
 
 func (s *Secrets) build(source view.Catalog) {

@@ -100,7 +100,7 @@ type SecretsList struct {
 	SearchQuery string
 }
 
-func NewSecretsList(width, height int, gcp Catalog) SecretsList {
+func NewSecretsList(width, height int, catalog Catalog) SecretsList {
 	dl := NewListDelegate()
 	dl.Styles.SelectedTitle = ui.StyleSelected()
 	dl.Styles.NormalTitle = ui.StyleUnselected()
@@ -118,8 +118,8 @@ func NewSecretsList(width, height int, gcp Catalog) SecretsList {
 
 	secretsList := SecretsList{teaView: myList, IsFocused: true}
 
-	if gcp != nil {
-		secretInfos, err := gcp.Secrets(context.Background())
+	if catalog != nil {
+		secretInfos, err := catalog.Secrets(context.Background())
 		if err != nil {
 			log.Error().Err(err).Msg("failed to fetch secrets")
 		} else {
@@ -150,9 +150,9 @@ func (sl *SecretsList) SelectedItem() Secret {
 	return secret
 }
 
-func (sl *SecretsList) SetItems(myList list.Model, gcpSecrets []string) {
+func (sl *SecretsList) SetItems(myList list.Model, names []string) {
 	var secretList []list.Item
-	for _, secret := range gcpSecrets {
+	for _, secret := range names {
 		secretList = append(secretList, NewSecret(filepath.Base(secret), client.SecretRef(secret), "current", "", time.Now()))
 	}
 
@@ -278,12 +278,12 @@ func (sl *SecretsList) ResetFilter() {
 }
 
 // DeepSearch reports how many secrets could not be read, and so not searched.
-func (sl *SecretsList) DeepSearch(query string, gcp Catalog) (unreadable int) {
+func (sl *SecretsList) DeepSearch(query string, catalog Catalog) (unreadable int) {
 
 	var secretList []list.Item
 
 	if query == "" {
-		secretInfos, err := gcp.Secrets(context.Background())
+		secretInfos, err := catalog.Secrets(context.Background())
 		if err != nil {
 			log.Error().Err(err).Msg("failed to fetch secrets")
 			return 0
@@ -292,7 +292,7 @@ func (sl *SecretsList) DeepSearch(query string, gcp Catalog) (unreadable int) {
 			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
 		}
 	} else {
-		searchResults, failed, err := gcp.Search(context.Background(), query)
+		searchResults, failed, err := catalog.Search(context.Background(), query)
 		if err != nil {
 			log.Error().Err(err).Msg("failed to search secrets")
 			return 0
