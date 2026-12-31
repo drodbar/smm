@@ -13,7 +13,6 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/paginator"
 	tea "charm.land/bubbletea/v2"
-	"github.com/rs/zerolog/log"
 )
 
 type Secret struct {
@@ -100,7 +99,7 @@ type SecretsList struct {
 	SearchQuery string
 }
 
-func NewSecretsList(width, height int, gcp Catalog) SecretsList {
+func NewSecretsList(width, height int) SecretsList {
 	dl := NewListDelegate()
 	dl.Styles.SelectedTitle = ui.StyleSelected()
 	dl.Styles.NormalTitle = ui.StyleUnselected()
@@ -116,18 +115,7 @@ func NewSecretsList(width, height int, gcp Catalog) SecretsList {
 	myList.DisableQuitKeybindings()
 	myList.Filter = list.UnsortedFilter
 
-	secretsList := SecretsList{teaView: myList, IsFocused: true}
-
-	if gcp != nil {
-		secretInfos, err := gcp.Secrets(context.Background())
-		if err != nil {
-			log.Error().Err(err).Msg("failed to fetch secrets")
-		} else {
-			secretsList.SetSecrets(secretInfos)
-		}
-	}
-
-	return secretsList
+	return SecretsList{teaView: myList, IsFocused: true}
 }
 
 func (sl *SecretsList) SetSecrets(secretInfos []client.SecretInfo) {
@@ -277,36 +265,9 @@ func (sl *SecretsList) ResetFilter() {
 	sl.teaView.ResetFilter()
 }
 
-// DeepSearch reports how many secrets could not be read, and so not searched.
-func (sl *SecretsList) DeepSearch(query string, gcp Catalog) (unreadable int) {
-
-	var secretList []list.Item
-
-	if query == "" {
-		secretInfos, err := gcp.Secrets(context.Background())
-		if err != nil {
-			log.Error().Err(err).Msg("failed to fetch secrets")
-			return 0
-		}
-		for _, secretInfo := range secretInfos {
-			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
-		}
-	} else {
-		searchResults, failed, err := gcp.Search(context.Background(), query)
-		if err != nil {
-			log.Error().Err(err).Msg("failed to search secrets")
-			return 0
-		}
-		unreadable = failed
-		for _, secretInfo := range searchResults {
-			secretList = append(secretList, NewSecret(secretInfo.Name, secretInfo.FullPath, "current", "", secretInfo.CreateTime))
-		}
-	}
-
+func (sl *SecretsList) ShowSearchResults(query string, matches []client.SecretInfo) {
 	sl.SearchQuery = query
-
-	sl.teaView.SetItems(secretList)
-	return unreadable
+	sl.SetSecrets(matches)
 }
 
 func (sl *SecretsList) ToggleFocus() {

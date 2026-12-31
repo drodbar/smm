@@ -124,3 +124,22 @@ func TestToastTimerBehavior(t *testing.T) {
 	assert.Empty(t, toast.text)
 	assert.NotContains(t, view3, "Timer test")
 }
+
+func TestProgressStaysUntilReplacedOrCleared(t *testing.T) {
+	toast := NewToast()
+	toast.SetProgress("Working")
+	toast.timer = time.Now().Add(-4 * time.Second)
+
+	toast.Update("any message")
+	assert.Contains(t, toast.View(), "Working")
+
+	toast.SetText("Done")
+	toast.ClearProgress()
+	assert.Contains(t, toast.View(), "Done")
+	toast.timer = time.Now().Add(-4 * time.Second)
+	assert.NotContains(t, toast.View(), "Done")
+
+	toast.SetProgress("Working again")
+	toast.ClearProgress()
+	assert.NotContains(t, toast.View(), "Working again")
+}

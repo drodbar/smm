@@ -1,6 +1,7 @@
 package view
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -27,7 +28,15 @@ func (suite *SecretsListTestSuite) SetupTest() {
 	suite.width = 80
 	suite.height = 24
 	suite.mockClient = catalog.New(client.FakeClient{})
-	suite.secretsList = NewSecretsList(suite.width, suite.height, suite.mockClient)
+	suite.secretsList = suite.loadedList(suite.width, suite.height)
+}
+
+func (suite *SecretsListTestSuite) loadedList(width, height int) SecretsList {
+	secrets, err := suite.mockClient.Secrets(context.Background())
+	suite.Require().NoError(err)
+	secretsList := NewSecretsList(width, height)
+	secretsList.SetSecrets(secrets)
+	return secretsList
 }
 
 func TestSecretsListSuite(t *testing.T) {
@@ -126,9 +135,7 @@ func (suite *SecretsListTestSuite) TestSecretHash() {
 
 func (suite *SecretsListTestSuite) TestNewSecretsList() {
 	t := suite.T()
-	mockClient := catalog.New(client.FakeClient{})
-
-	secretsList := NewSecretsList(100, 50, mockClient)
+	secretsList := NewSecretsList(100, 50)
 
 	assert.Equal(t, 100, secretsList.Width())
 	assert.Equal(t, 50, secretsList.Height())
@@ -139,7 +146,7 @@ func (suite *SecretsListTestSuite) TestNewSecretsList() {
 func (suite *SecretsListTestSuite) TestNewSecretsList_NilClient() {
 	t := suite.T()
 
-	secretsList := NewSecretsList(100, 50, nil)
+	secretsList := NewSecretsList(100, 50)
 
 	assert.Equal(t, 100, secretsList.Width())
 	assert.Equal(t, 50, secretsList.Height())
@@ -149,7 +156,7 @@ func (suite *SecretsListTestSuite) TestNewSecretsList_NilClient() {
 func (suite *SecretsListTestSuite) TestSelectedItem() {
 	t := suite.T()
 	// FakeClient returns predefined secrets
-	secretsList := NewSecretsList(80, 24, suite.mockClient)
+	secretsList := suite.loadedList(80, 24)
 
 	selected := secretsList.SelectedItem()
 
@@ -161,7 +168,7 @@ func (suite *SecretsListTestSuite) TestSelectedItem() {
 func (suite *SecretsListTestSuite) TestSelectedItem_NoItem() {
 	t := suite.T()
 	// Create empty client for this test
-	secretsList := NewSecretsList(80, 24, nil)
+	secretsList := NewSecretsList(80, 24)
 
 	selected := secretsList.SelectedItem()
 
@@ -189,7 +196,7 @@ func (suite *SecretsListTestSuite) TestSetHeight() {
 func (suite *SecretsListTestSuite) TestSelect() {
 	t := suite.T()
 	// FakeClient returns predefined secrets
-	secretsList := NewSecretsList(80, 24, suite.mockClient)
+	secretsList := suite.loadedList(80, 24)
 	targetIndex := 2
 
 	secretsList.Select(targetIndex)
@@ -200,7 +207,7 @@ func (suite *SecretsListTestSuite) TestSelect() {
 func (suite *SecretsListTestSuite) TestSelectByName() {
 	t := suite.T()
 	// Create specific client for this test
-	secretsList := NewSecretsList(80, 24, suite.mockClient)
+	secretsList := suite.loadedList(80, 24)
 
 	// Get first secret name from fake client
 	firstSecret := secretsList.teaView.Items()[0].(Secret).Title()
@@ -214,7 +221,7 @@ func (suite *SecretsListTestSuite) TestSelectByName() {
 func (suite *SecretsListTestSuite) TestSelectByName_NotFound() {
 	t := suite.T()
 	// FakeClient returns predefined secrets
-	secretsList := NewSecretsList(80, 24, suite.mockClient)
+	secretsList := suite.loadedList(80, 24)
 
 	secretsList.SelectByName("nonexistent-secret")
 
@@ -284,15 +291,15 @@ func (suite *SecretsListTestSuite) TestDelVersionItems_NoVersions() {
 	assert.False(t, deleted)
 }
 
-func (suite *SecretsListTestSuite) TestDeepSearch() {
+func (suite *SecretsListTestSuite) TestShowSearchResults() {
 	t := suite.T()
-	// Test with query
-	suite.secretsList.DeepSearch("query", suite.mockClient)
-	assert.Equal(t, "query", suite.secretsList.SearchQuery)
+	match := client.SecretInfo{Name: "match", FullPath: "projects/test/secrets/match"}
 
-	// Test with empty query
-	suite.secretsList.DeepSearch("", suite.mockClient)
-	assert.Empty(t, suite.secretsList.SearchQuery)
+	suite.secretsList.ShowSearchResults("query", []client.SecretInfo{match})
+
+	assert.Equal(t, "query", suite.secretsList.SearchQuery)
+	assert.Len(t, suite.secretsList.teaView.Items(), 1)
+	assert.Equal(t, "match", suite.secretsList.SelectedItem().Title())
 }
 
 func (suite *SecretsListTestSuite) TestToggleFocus() {
@@ -309,7 +316,7 @@ func (suite *SecretsListTestSuite) TestToggleFocus() {
 func (suite *SecretsListTestSuite) TestRealIndex() {
 	t := suite.T()
 	// FakeClient returns predefined secrets
-	secretsList := NewSecretsList(80, 24, suite.mockClient)
+	secretsList := suite.loadedList(80, 24)
 	secretsList.Select(1)
 
 	realIndex := secretsList.RealIndex()

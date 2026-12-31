@@ -12,6 +12,9 @@ type Toast struct {
 	text  string
 	width int
 	timer time.Time
+	// A progress text outlives the usual expiry: the work it reports may take
+	// longer, and its result replaces it.
+	progress bool
 }
 
 func NewToast() Toast {
@@ -25,6 +28,22 @@ type ShowToast struct {
 func (m *Toast) SetText(text string) {
 	m.text = text
 	m.timer = time.Now()
+	m.progress = false
+}
+
+func (m *Toast) SetProgress(text string) {
+	m.SetText(text)
+	m.progress = true
+}
+
+func (m *Toast) ClearProgress() {
+	if m.progress {
+		m.SetText("")
+	}
+}
+
+func (m *Toast) expired() bool {
+	return !m.progress && time.Since(m.timer) > 3*time.Second
 }
 
 func (m *Toast) SetWith(width int) {
@@ -38,7 +57,7 @@ func (m *Toast) Update(msg tea.Msg) (Toast, tea.Cmd) {
 		return *m, nil
 	}
 
-	if time.Since(m.timer) > 3*time.Second {
+	if m.expired() {
 		m.text = ""
 	}
 
@@ -46,7 +65,7 @@ func (m *Toast) Update(msg tea.Msg) (Toast, tea.Cmd) {
 }
 
 func (m *Toast) View() string {
-	if time.Since(m.timer) > 3*time.Second {
+	if m.expired() {
 		m.text = ""
 	}
 	log.Info().Msgf("view toast %s", m.text)

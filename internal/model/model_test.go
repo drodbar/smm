@@ -159,3 +159,58 @@ func TestLoadFinishingAfterASwitchIsCancelledAndDropped(t *testing.T) {
 	assert.Contains(t, m.page.View(), "two-secret")
 	assert.NotContains(t, m.page.View(), "one-secret")
 }
+
+func delivered(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	batch, ok := msg.(tea.BatchMsg)
+	if !ok {
+		return []tea.Msg{msg}
+	}
+	var msgs []tea.Msg
+	for _, batched := range batch {
+		msgs = append(msgs, delivered(batched)...)
+	}
+	return msgs
+}
+
+func TestPageCallFinishingAfterASwitchIsCancelledAndDropped(t *testing.T) {
+	built := useRecordingProviders(t)
+	m, load := openModel("one")
+	m.Update(load())
+	_, staleRefresh := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	_, load = m.Update(view.ProjectSelectedMessage{ProjectId: "two"})
+	m.Update(load())
+
+	for _, msg := range delivered(staleRefresh) {
+		m.Update(msg)
+	}
+
+	assert.Equal(t, 2, built["one"].lists, "the refresh did not reach the provider")
+	assert.Contains(t, m.page.View(), "two-secret")
+	assert.NotContains(t, m.page.View(), "one-secret")
+	assert.NotContains(t, m.page.View(), "refreshing secrets")
+}
+
+func TestPageCallFinishingAfterAFailedSwitchIsDropped(t *testing.T) {
+	built := useRecordingProviders(t)
+	m, load := openModel("one")
+	m.Update(load())
+	_, staleRefresh := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	_, reload := m.Update(view.ProjectSelectedMessage{ProjectId: "broken"})
+	m.Update(reload())
+	shown := m.page.View()
+
+	stale := delivered(staleRefresh)
+	require.NotEmpty(t, stale)
+	for _, msg := range stale {
+		_, followUp := m.Update(msg)
+		assert.Nil(t, followUp)
+	}
+
+	assert.Zero(t, built["one"].closes)
+	assert.Contains(t, selectorAlert(t, m), "boom")
+	assert.Equal(t, shown, m.page.View())
+}

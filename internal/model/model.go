@@ -15,7 +15,6 @@ import (
 )
 
 type Page interface {
-	Init()
 	View() string
 	Resize(int, int)
 	Update(cmd tea.Msg) tea.Cmd
@@ -126,7 +125,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) initialize() {
 	var selected page.CurrentSecret
 
-	m.page = page.NewSecrets(m.gcp, selected.Index())
+	m.page = page.NewSecrets(m.projectCtx, m.gcp, selected.Index())
 	m.page.Resize(m.width, m.height)
 }
 

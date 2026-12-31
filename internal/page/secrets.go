@@ -20,7 +20,10 @@ import (
 )
 
 type Secrets struct {
+	ctx        context.Context
 	gcp        view.Catalog
+	revision   int
+	inFlight   int
 	components secretsComponents
 	Modal      view.Modal
 	ListWidth  int
@@ -128,9 +131,102 @@ func (s *Secrets) canDelete(item view.Secret) bool {
 	return item.Type() != "version" || s.gcp.Capabilities().DestroyVersion
 }
 
+// sentBy marks a result with the page whose call produced it. The model builds
+// a new page on every project switch while the previous project's calls may
+// still be finishing, so a page drops results it did not ask for.
+type sentBy struct {
+	page *Secrets
+}
+
+func (o sentBy) sender() *Secrets {
+	return o.page
+}
+
+type providerResult interface {
+	sender() *Secrets
+}
+
+// announcedResult ends a call whose progress is on screen. Detail reads report
+// unwrapped: they announce nothing, so they must not end someone else's progress.
+type announcedResult struct {
+	providerResult
+}
+
+type SecretsLoadedMsg struct {
+	Secrets []client.SecretInfo
+}
+
+type SecretLoadedMsg struct {
+	sentBy
+	Secret  view.Secret
+	Text    string
+	RawText string
+	// The page's revision when the read started; a write since then may have
+	// made the value stale.
+	revision int
+}
+
+// OperationFinishedMsg ends a provider call that leaves the listing as it was.
+type OperationFinishedMsg struct {
+	sentBy
+	Toast string
+	Then  tea.Cmd
+	// wrote says the call may have changed the selected secret's value.
+	wrote bool
+	// opensEditor says Then launches the editor rather than a background command.
+	opensEditor bool
+}
+
+// SecretsChangedMsg ends a provider call after which the listing is rebuilt.
+type SecretsChangedMsg struct {
+	sentBy
+	Toast   string
+	Secrets []client.SecretInfo
+}
+
+type SearchFinishedMsg struct {
+	sentBy
+	Query      string
+	Matches    []client.SecretInfo
+	Unreadable int
+	Err        error
+}
+
+// VersionsLoadedMsg carries the non-current versions of Secret, newest first.
+type VersionsLoadedMsg struct {
+	sentBy
+	Secret   view.Secret
+	Versions []client.Version
+	Err      error
+}
+
+type SecretInfoLoadedMsg struct {
+	sentBy
+	Secret view.Secret
+	Info   client.SecretInfo
+	Err    error
+}
+
+func resize() tea.Msg {
+	return view.ResizeMessage{}
+}
+
 func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	var cmds []tea.Cmd
+
+	if result, ok := msg.(providerResult); ok {
+		if result.sender() != s {
+			return nil
+		}
+		if announced, ok := result.(announcedResult); ok {
+			msg = announced.providerResult
+			s.inFlight--
+			if s.inFlight == 0 {
+				s.components.toast.ClearProgress()
+			}
+		}
+	}
 
 	// Deferred so every return path leaves the help matching the selection.
 	defer func() {
@@ -148,13 +244,71 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 		s.Modal.Init()
 	case SecretsLoadedMsg:
 		s.components.list.SetSecrets(msg.Secrets)
+	case OperationFinishedMsg:
+		if msg.Toast != "" {
+			s.components.toast.SetText(msg.Toast)
+		}
+		// The editor's result is only handled with no modal open, so the edit
+		// would be lost behind one opened while the secret was loading.
+		if msg.opensEditor && s.Modal != nil {
+			return nil
+		}
+		if !msg.wrote {
+			return msg.Then
+		}
+		s.revision++
+		return tea.Batch(msg.Then, s.refreshDetail())
+	case SecretsChangedMsg:
+		s.revision++
+		s.build(msg.Secrets)
+		s.components.toast.SetText(msg.Toast)
+		return tea.Batch(resize, s.refreshDetail())
+	case SearchFinishedMsg:
+		if msg.Err != nil {
+			log.Error().Err(msg.Err).Msg("failed to search secrets")
+			return nil
+		}
+		s.components.list.ShowSearchResults(msg.Query, msg.Matches)
+		if msg.Unreadable > 0 {
+			s.components.toast.SetText(fmt.Sprintf("Search skipped %d unreadable secrets", msg.Unreadable))
+		}
+		return s.refreshDetail()
+	case VersionsLoadedMsg:
+		if msg.Err != nil {
+			log.Error().Err(msg.Err).Msg("Error getting secret versions")
+			s.components.toast.SetText("Error getting secret versions")
+			return nil
+		}
+		selected := s.components.list.SelectedItem()
+		if !sameSecret(selected, msg.Secret) {
+			return nil
+		}
+		// A second request for the same secret may already have listed them.
+		s.components.list.DelVersionItems()
+		s.components.toast.SetText(fmt.Sprintf("Secret has %v versions", len(msg.Versions)))
+		for i, version := range msg.Versions {
+			secret := view.NewSecret(string(version.ID), selected.FullPath(), "version", version.ID, version.CreatedAt)
+			secret.SetRelated(&selected)
+			cmd = s.components.list.InsertItem(s.components.list.RealIndex()+1+i, secret)
+		}
+		s.components.list.Select(selected.Index())
+		return cmd
+	case SecretInfoLoadedMsg:
+		if msg.Err != nil {
+			log.Error().Err(msg.Err).Msg("Error getting secret info")
+			s.components.toast.SetText("Error getting secret info")
+			return nil
+		}
+		if s.Modal == nil {
+			s.Modal = view.NewSecretInfoModal(msg.Info, msg.Secret)
+			s.Modal.Init()
+		}
+		return nil
 	case view.SearchMessage:
-		unreadable := s.components.list.DeepSearch(msg.Query, s.gcp)
 		s.Modal = nil
 		s.components.detail.SetFilteredValue(msg.Query)
-		if unreadable > 0 {
-			s.components.toast.SetText(fmt.Sprintf("Search skipped %d unreadable secrets", unreadable))
-		}
+		query := msg.Query
+		cmds = append(cmds, s.call("Searching secrets", func() providerResult { return s.search(query) }))
 	case view.CreateSecretsMessage:
 		s.Modal = nil
 		names := msg.Names
@@ -166,107 +320,26 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			s.components.toast.SetText("Too many secrets")
 			return nil
 		}
-		var toastText string
-		if len(names) == 1 {
-			_, err := s.gcp.CreateSecret(context.Background(), names[0])
-			if err != nil {
-				log.Error().Err(err).Msg("Error creating secret")
-				s.components.toast.SetText("Error creating secret")
-				return nil
-			}
-			toastText = "Secret created: " + names[0]
-		} else {
-			var created, failed int
-			for _, name := range names {
-				if _, err := s.gcp.CreateSecret(context.Background(), name); err != nil {
-					failed++
-					log.Error().Err(err).Str("secret", name).Msg("Error creating secret")
-				} else {
-					created++
-				}
-			}
-			if failed == 0 {
-				toastText = fmt.Sprintf("%d secrets created", created)
-			} else {
-				toastText = fmt.Sprintf("Created %d/%d secrets", created, created+failed)
-			}
-		}
-		s.Init()
-		s.components.toast.SetText(toastText)
-		resizeCmd := func() tea.Msg {
-			return view.ResizeMessage{}
-		}
-		cmds = append(cmds, resizeCmd)
+		cmds = append(cmds, s.call("Creating secrets", func() providerResult { return s.createSecrets(names) }))
 	case view.ConfirmationResultMessage:
-		switch msg.Msg.(type) {
+		switch confirmed := msg.Msg.(type) {
 		case editor.EditFinishedMsg:
 			s.Modal = nil
-			newVersionMessage := msg.Msg.(editor.EditFinishedMsg)
 			log.Info().Msgf("Confirmation result in secrets: %v", msg.Result)
 			if msg.Result {
-				ref := newVersionMessage.CurrentSecret.FullPath()
-				log.Info().Msgf("Creating new secret based on %v", ref)
-				err := s.gcp.AddSecretVersion(context.Background(), ref, newVersionMessage.SecretData)
-				if err != nil {
-					log.Error().Msgf("Error creating new secret: %v", err)
-				}
+				cmds = append(cmds, s.call("Saving new version", func() providerResult { return s.saveEdit(confirmed) }))
 			}
 		case RestoreSecretMsg:
-			s.components.toast.SetText("Restoring version")
 			s.Modal = nil
-			restoreMessage := msg.Msg.(RestoreSecretMsg)
 			if msg.Result {
-				log.Info().Msgf("Restoring secret %v version %v", restoreMessage.Title, restoreMessage.Version)
-				secretData, err := s.gcp.GetSecretVersion(context.Background(), restoreMessage.FullPath, restoreMessage.Version)
-				if err != nil {
-					log.Error().Err(err).Msg("Error getting secret version for restore")
-					s.components.toast.SetText("Error getting secret version")
-					return nil
-				}
-				log.Info().Msg("Restoring secret")
-				err = s.gcp.AddSecretVersion(context.Background(), restoreMessage.FullPath, secretData)
-				if err != nil {
-					log.Error().Msgf("Error creating new secret: %v", err)
-					s.components.toast.SetText("Error restoring secret")
-					return nil
-				}
-				s.components.toast.SetText("Secret restored")
+				cmds = append(cmds, s.call("Restoring version", func() providerResult { return s.restore(confirmed) }))
 			} else {
 				s.components.toast.SetText("Restore canceled")
 			}
 		case view.DeleteConfirmMsg:
 			s.Modal = nil
-			deleteMsg := msg.Msg.(view.DeleteConfirmMsg)
 			if msg.Result {
-				var toastText string
-				switch deleteMsg.Type {
-				case view.DeleteSecret:
-					err := s.gcp.DeleteSecret(context.Background(), deleteMsg.FullPath)
-					if err != nil {
-						log.Error().Err(err).Msg("Error deleting secret")
-						toastText = "Error deleting secret"
-					} else if s.gcp.Capabilities().DeleteRecoveryDays > 0 {
-						toastText = "Secret scheduled for deletion"
-					} else {
-						toastText = "Secret deleted"
-					}
-				case view.DeleteVersion:
-					err := s.gcp.DestroySecretVersion(context.Background(), deleteMsg.FullPath, deleteMsg.Version)
-					if errors.Is(err, errors.ErrUnsupported) {
-						toastText = versionDeleteUnsupported
-					} else if err != nil {
-						log.Error().Err(err).Msg("Error deleting version")
-						toastText = "Error deleting version"
-					} else {
-						toastText = "Version deleted"
-					}
-				}
-				s.Init()
-				s.components.toast.SetText(toastText)
-				resizeCmd := func() tea.Msg {
-					return view.ResizeMessage{}
-				}
-				cmds = append(cmds, resizeCmd)
+				cmds = append(cmds, s.call("Deleting", func() providerResult { return s.delete(confirmed) }))
 			} else {
 				s.components.toast.SetText("Canceled")
 			}
@@ -279,35 +352,8 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			if s.components.list.IsFiltering() == false && s.components.detail.IsFiltering == false {
 				switch msg.String() {
 				case "n":
-					tempDir := os.TempDir()
-					hash := s.components.list.SelectedItem().Hash()
-					filename := filepath.Join(tempDir, hash)
-					f, err := os.OpenFile(filename, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
-					if err != nil {
-						s.components.toast.SetText("Failed to create temporary file")
-						return nil
-					}
-					defer f.Close()
-
 					selected := s.components.list.SelectedItem()
-					data, err := s.readSecret(selected)
-					if err != nil && selected.Type() == "version" {
-						log.Error().Err(err).Msg("Error getting secret version")
-						s.components.toast.SetText("No content to edit")
-						return nil
-					}
-					if err != nil {
-						log.Error().Err(err).Msg("Error getting secret, starting with empty content")
-					}
-					secretData := string(data)
-
-					_, err = f.WriteString(secretData)
-					if err != nil {
-						s.components.toast.SetText("Failed to write secret to temporary file")
-						return nil
-					}
-
-					return editor.OpenEditor(secretData, s.components.list.SelectedItem())
+					return s.call("Opening secret", func() providerResult { return s.openInEditor(selected) })
 				case "r":
 					if s.components.list.SelectedItem().Type() == "current" {
 						s.components.toast.SetText("Cannot restore current version")
@@ -334,24 +380,8 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						s.components.detail.EnterVisualMode()
 					} else {
 						selected := s.components.list.SelectedItem()
-						if selected.Type() == "current" {
-							deleted := s.components.list.DelVersionItems()
-							if !deleted {
-								versions, err := s.gcp.GetSecretVersions(context.Background(), selected.FullPath())
-								if err != nil {
-									log.Error().Err(err).Msg("Error getting secret versions")
-									s.components.toast.SetText("Error getting secret versions")
-									return nil
-								}
-								versions = slices.DeleteFunc(versions, func(v client.Version) bool { return v.Current })
-								slices.SortStableFunc(versions, func(a, b client.Version) int { return b.CreatedAt.Compare(a.CreatedAt) })
-								s.components.toast.SetText(fmt.Sprintf("Secret has %v versions", len(versions)))
-								for i, version := range versions {
-									secret := view.NewSecret(string(version.ID), selected.FullPath(), "version", version.ID, version.CreatedAt)
-									secret.SetRelated(&selected)
-									cmd = s.components.list.InsertItem(s.components.list.RealIndex()+1+i, secret)
-								}
-							}
+						if selected.Type() == "current" && !s.components.list.DelVersionItems() {
+							return s.call("Loading versions", func() providerResult { return s.loadVersions(selected) })
 						}
 						s.components.list.Select(selected.Index())
 						return cmd
@@ -373,16 +403,8 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 					}
 					cmds = append(cmds, s.Modal.Init())
 				case "c":
-					secretName := s.components.list.SelectedItem().FullPath()
-					data, err := s.gcp.GetSecret(context.Background(), secretName)
-					if err != nil {
-						log.Error().Err(err).Msg("Error getting secret for clipboard")
-						s.components.toast.SetText("Error getting secret")
-						return nil
-					}
-					s.components.toast.SetText("Secret copied to clipboard")
-					return view.CopyToClipboard(string(data))
-
+					ref := s.components.list.SelectedItem().FullPath()
+					return s.call("Copying secret", func() providerResult { return s.copySecret(ref) })
 				case "?":
 					s.Modal = view.NewHelpModal(*s.components.help)
 					s.Modal.Init()
@@ -395,21 +417,10 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 						s.components.detail.ClearCursor()
 						return nil
 					}
-					toastText := "Secrets refreshed"
-					if s.gcp != nil {
-						if err := s.gcp.Refresh(context.Background()); err != nil {
-							log.Error().Err(err).Msg("Error refreshing secrets")
-							toastText = "Error refreshing secrets"
-						}
+					if s.gcp == nil {
+						s.components.toast.SetText("Secrets refreshed")
 					}
-					s.Init()
-					resizeCmd := func() tea.Msg {
-						return view.ResizeMessage{}
-					}
-					cmds = append(cmds, resizeCmd)
-					s.components.toast.SetText(toastText)
-					s.components.list.SearchQuery = ""
-					s.components.detail.SetFilteredValue("")
+					cmds = append(cmds, s.call("Refreshing secrets", s.refresh))
 				case "ctrl+f":
 					s.Modal = view.NewSearchForm()
 					s.Modal.Init()
@@ -419,14 +430,7 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 				case "i":
 					selected := s.components.list.SelectedItem()
 					if selected.FullPath() != "" {
-						secretInfo, err := s.gcp.GetSecretInfo(context.Background(), selected.FullPath())
-						if err != nil {
-							log.Error().Err(err).Msg("Error getting secret info")
-							s.components.toast.SetText("Error getting secret info")
-						} else {
-							s.Modal = view.NewSecretInfoModal(secretInfo, selected)
-							s.Modal.Init()
-						}
+						cmds = append(cmds, s.call("Loading secret info", func() providerResult { return s.loadInfo(selected) }))
 					} else {
 						s.components.toast.SetText("No secret selected")
 					}
@@ -459,8 +463,12 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 			}
 			return nil
 		case SecretLoadedMsg:
-			s.components.detail.SetContent(msg.Text)
-			s.components.detail.SetRawContent(msg.RawText)
+			// A read can finish after the selection moved on or the value was
+			// rewritten; showing it would put old content under another title.
+			if msg.revision == s.revision && sameSecret(msg.Secret, s.components.list.SelectedItem()) {
+				s.components.detail.SetContent(msg.Text)
+				s.components.detail.SetRawContent(msg.RawText)
+			}
 			return nil
 		}
 	} else {
@@ -490,22 +498,9 @@ func (s *Secrets) Update(msg tea.Msg) tea.Cmd {
 	_, cmd = s.components.toast.Update(msg)
 	cmds = append(cmds, cmd)
 
-	if s.components.list.IsFiltering() == false && !s.components.detail.IsVisualMode() && !s.components.detail.HasCursor() {
-		cmd = s.showSecret()
-		cmds = append(cmds, cmd)
-	}
+	cmds = append(cmds, s.refreshDetail())
 
 	return tea.Batch(cmds...)
-}
-
-type SecretsLoadedMsg struct {
-	Secrets []client.SecretInfo
-}
-
-type SecretLoadedMsg struct {
-	Secret  view.Secret
-	Text    string
-	RawText string
 }
 
 func adjustListWidth(s *Secrets, delta int) tea.Cmd {
@@ -515,66 +510,236 @@ func adjustListWidth(s *Secrets, delta int) tea.Cmd {
 	} else if s.ListWidth < 6 {
 		s.ListWidth = 6
 	}
-	resizeCmd := func() tea.Msg {
-		return view.ResizeMessage{}
+	return resize
+}
+
+func sameSecret(a, b view.Secret) bool {
+	return a.FullPath() == b.FullPath() && a.Type() == b.Type() && a.Version() == b.Version()
+}
+
+// call starts a provider call off the update loop and tells the user it is
+// under way until the last such call is back. What it runs must only read
+// s.gcp and s.ctx, which never change: everything else on the page belongs to
+// the update loop.
+func (s *Secrets) call(progress string, run func() providerResult) tea.Cmd {
+	if s.gcp == nil {
+		return nil
 	}
-	return resizeCmd
+	s.inFlight++
+	s.components.toast.SetProgress(progress)
+	return func() tea.Msg {
+		return announcedResult{run()}
+	}
+}
+
+func (s *Secrets) finished(toast string) OperationFinishedMsg {
+	return OperationFinishedMsg{sentBy: sentBy{s}, Toast: toast}
+}
+
+func (s *Secrets) changed(toast string) SecretsChangedMsg {
+	secrets, err := s.gcp.Secrets(s.ctx)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to fetch secrets")
+	}
+	return SecretsChangedMsg{sentBy: sentBy{s}, Toast: toast, Secrets: secrets}
+}
+
+func (s *Secrets) search(query string) providerResult {
+	result := SearchFinishedMsg{sentBy: sentBy{s}, Query: query}
+	if query == "" {
+		result.Matches, result.Err = s.gcp.Secrets(s.ctx)
+	} else {
+		result.Matches, result.Unreadable, result.Err = s.gcp.Search(s.ctx, query)
+	}
+	return result
+}
+
+func (s *Secrets) createSecrets(names []string) providerResult {
+	var failed int
+	for _, name := range names {
+		if _, err := s.gcp.CreateSecret(s.ctx, name); err != nil {
+			failed++
+			log.Error().Err(err).Str("secret", name).Msg("Error creating secret")
+		}
+	}
+	switch {
+	case len(names) == 1 && failed == 1:
+		return s.finished("Error creating secret")
+	case len(names) == 1:
+		return s.changed("Secret created: " + names[0])
+	case failed == 0:
+		return s.changed(fmt.Sprintf("%d secrets created", len(names)))
+	default:
+		return s.changed(fmt.Sprintf("Created %d/%d secrets", len(names)-failed, len(names)))
+	}
+}
+
+func (s *Secrets) saveEdit(edit editor.EditFinishedMsg) providerResult {
+	ref := edit.CurrentSecret.FullPath()
+	log.Info().Msgf("Creating new secret based on %v", ref)
+	saved := s.finished("")
+	if err := s.gcp.AddSecretVersion(s.ctx, ref, edit.SecretData); err != nil {
+		log.Error().Msgf("Error creating new secret: %v", err)
+		return saved
+	}
+	saved.wrote = true
+	return saved
+}
+
+func (s *Secrets) restore(version RestoreSecretMsg) providerResult {
+	log.Info().Msgf("Restoring secret %v version %v", version.Title, version.Version)
+	secretData, err := s.gcp.GetSecretVersion(s.ctx, version.FullPath, version.Version)
+	if err != nil {
+		log.Error().Err(err).Msg("Error getting secret version for restore")
+		return s.finished("Error getting secret version")
+	}
+	log.Info().Msg("Restoring secret")
+	if err := s.gcp.AddSecretVersion(s.ctx, version.FullPath, secretData); err != nil {
+		log.Error().Msgf("Error creating new secret: %v", err)
+		return s.finished("Error restoring secret")
+	}
+	restored := s.finished("Secret restored")
+	restored.wrote = true
+	return restored
+}
+
+func (s *Secrets) delete(target view.DeleteConfirmMsg) providerResult {
+	var toastText string
+	switch target.Type {
+	case view.DeleteSecret:
+		err := s.gcp.DeleteSecret(s.ctx, target.FullPath)
+		if err != nil {
+			log.Error().Err(err).Msg("Error deleting secret")
+			toastText = "Error deleting secret"
+		} else if s.gcp.Capabilities().DeleteRecoveryDays > 0 {
+			toastText = "Secret scheduled for deletion"
+		} else {
+			toastText = "Secret deleted"
+		}
+	case view.DeleteVersion:
+		err := s.gcp.DestroySecretVersion(s.ctx, target.FullPath, target.Version)
+		if errors.Is(err, errors.ErrUnsupported) {
+			toastText = versionDeleteUnsupported
+		} else if err != nil {
+			log.Error().Err(err).Msg("Error deleting version")
+			toastText = "Error deleting version"
+		} else {
+			toastText = "Version deleted"
+		}
+	}
+	return s.changed(toastText)
+}
+
+func (s *Secrets) refresh() providerResult {
+	if err := s.gcp.Refresh(s.ctx); err != nil {
+		log.Error().Err(err).Msg("Error refreshing secrets")
+		return s.changed("Error refreshing secrets")
+	}
+	return s.changed("Secrets refreshed")
+}
+
+func (s *Secrets) loadVersions(secret view.Secret) providerResult {
+	versions, err := s.gcp.GetSecretVersions(s.ctx, secret.FullPath())
+	versions = slices.DeleteFunc(versions, func(v client.Version) bool { return v.Current })
+	slices.SortStableFunc(versions, func(a, b client.Version) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return VersionsLoadedMsg{sentBy: sentBy{s}, Secret: secret, Versions: versions, Err: err}
+}
+
+func (s *Secrets) loadInfo(secret view.Secret) providerResult {
+	info, err := s.gcp.GetSecretInfo(s.ctx, secret.FullPath())
+	return SecretInfoLoadedMsg{sentBy: sentBy{s}, Secret: secret, Info: info, Err: err}
+}
+
+func (s *Secrets) copySecret(ref client.SecretRef) providerResult {
+	data, err := s.gcp.GetSecret(s.ctx, ref)
+	if err != nil {
+		log.Error().Err(err).Msg("Error getting secret for clipboard")
+		return s.finished("Error getting secret")
+	}
+	copied := s.finished("Secret copied to clipboard")
+	copied.Then = view.CopyToClipboard(string(data))
+	return copied
+}
+
+func (s *Secrets) openInEditor(secret view.Secret) providerResult {
+	data, err := s.readSecret(secret)
+	if err != nil && secret.Type() == "version" {
+		log.Error().Err(err).Msg("Error getting secret version")
+		return s.finished("No content to edit")
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("Error getting secret, starting with empty content")
+	}
+
+	f, err := os.OpenFile(filepath.Join(os.TempDir(), secret.Hash()), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return s.finished("Failed to create temporary file")
+	}
+	defer f.Close()
+	if _, err := f.Write(data); err != nil {
+		return s.finished("Failed to write secret to temporary file")
+	}
+
+	opened := s.finished("")
+	opened.Then = editor.OpenEditor(string(data), secret)
+	opened.opensEditor = true
+	return opened
 }
 
 const secretWithoutContent = "Secret has no content yet"
 
+func (s *Secrets) refreshDetail() tea.Cmd {
+	if s.components.list.IsFiltering() || s.components.detail.IsVisualMode() || s.components.detail.HasCursor() {
+		return nil
+	}
+	return s.showSecret()
+}
+
 func (s *Secrets) showSecret() tea.Cmd {
 	selected := s.components.list.SelectedItem()
+	loaded := SecretLoadedMsg{sentBy: sentBy{s}, Secret: selected, revision: s.revision}
 
-	if selected.FullPath() == "" {
+	if selected.FullPath() == "" || s.gcp == nil {
 		return func() tea.Msg {
-			return SecretLoadedMsg{
-				Secret: selected,
-				Text:   "",
-			}
+			return loaded
 		}
 	}
 
 	return func() tea.Msg {
-		var text string
-		var rawText string
-		text = "loading"
 		secretData, err := s.readSecret(selected)
 		if err != nil || len(secretData) == 0 {
-			text = secretWithoutContent
+			loaded.Text = secretWithoutContent
 		} else {
-			text = ui.SyntaxHighlight(secretData)
-			rawText = string(secretData)
+			loaded.Text = ui.SyntaxHighlight(secretData)
+			loaded.RawText = string(secretData)
 		}
-		return SecretLoadedMsg{
-			Secret:  selected,
-			Text:    text,
-			RawText: rawText,
-		}
+		return loaded
 	}
-
 }
 
 func (s *Secrets) readSecret(item view.Secret) ([]byte, error) {
 	if item.Type() == "version" {
-		return s.gcp.GetSecretVersion(context.Background(), item.FullPath(), item.Version())
+		return s.gcp.GetSecretVersion(s.ctx, item.FullPath(), item.Version())
 	}
-	return s.gcp.GetSecret(context.Background(), item.FullPath())
+	return s.gcp.GetSecret(s.ctx, item.FullPath())
 }
 
-func NewSecrets(gcp view.Catalog, selected int) *Secrets {
-	page := &Secrets{gcp: gcp, ListWidth: 31}
+// NewSecrets builds the page with an empty listing; the model sends it a
+// SecretsLoadedMsg once the project's secrets are in. ctx scopes every
+// provider call the page starts.
+func NewSecrets(ctx context.Context, gcp view.Catalog, selected int) *Secrets {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	page := &Secrets{ctx: ctx, gcp: gcp, ListWidth: 31}
 	page.build(nil)
 	page.Select(selected)
 	return page
 }
 
-func (s *Secrets) Init() {
-	s.build(s.gcp)
-}
-
-func (s *Secrets) build(source view.Catalog) {
-	secretList := view.NewSecretsList(50, 50, source)
+func (s *Secrets) build(secrets []client.SecretInfo) {
+	secretList := view.NewSecretsList(50, 50)
+	secretList.SetSecrets(secrets)
 	secretView := view.NewSecretView(50, 50)
 	help := view.NewHelp()
 	toast := view.NewToast()
@@ -585,8 +750,6 @@ func (s *Secrets) build(source view.Catalog) {
 		help:   &help,
 		toast:  &toast,
 	}
-
-	s.Update(s.showSecret()())
 }
 
 func (s *Secrets) Select(index int) {
