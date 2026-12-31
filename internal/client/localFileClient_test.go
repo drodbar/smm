@@ -371,3 +371,242 @@ func TestLocalFileClient_CreateSecretInfoWithNewName(t *testing.T) {
 
 // TestLocalFileClient_shouldRefreshCache is no longer relevant as caching was removed
 // The simplified implementation always scans fresh
+
+func newTempFileClient(t *testing.T, fileTypes ...string) (*LocalFileClient, string) {
+	t.Helper()
+	dir := t.TempDir()
+	client, err := NewLocalFileClient("test-project", []PathConfig{{Pattern: dir + "/", FileTypes: fileTypes}})
+	if err != nil {
+		t.Fatalf("NewLocalFileClient: %v", err)
+	}
+	return client, dir
+}
+
+func writeTestFile(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+}
+
+func assertMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat %s: %v", path, err)
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Errorf("%s has mode %o, want %o", path, got, want)
+	}
+}
+
+func assertContent(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile %s: %v", path, err)
+	}
+	if string(got) != want {
+		t.Errorf("%s contains %q, want %q", path, got, want)
+	}
+}
+
+func TestLocalFileClient_PartialNameNeverMatches(t *testing.T) {
+	ctx := context.Background()
+	client, dir := newTempFileClient(t, ".env")
+	target := filepath.Join(dir, "prod.env")
+	writeTestFile(t, target, "KEEP=1", 0600)
+
+	for _, ref := range []SecretRef{"prod", "env", "rod.en", ".env"} {
+		if err := client.AddSecretVersion(ctx, ref, []byte("HIJACKED")); err == nil {
+			t.Errorf("AddSecretVersion(%q) succeeded on a partial name", ref)
+		}
+		if err := client.DeleteSecret(ctx, ref); err == nil {
+			t.Errorf("DeleteSecret(%q) succeeded on a partial name", ref)
+		}
+		if _, err := client.GetSecret(ctx, ref); err == nil {
+			t.Errorf("GetSecret(%q) succeeded on a partial name", ref)
+		}
+	}
+	assertContent(t, target, "KEEP=1")
+
+	if err := client.AddSecretVersion(ctx, "prod.env", []byte("BY_NAME")); err != nil {
+		t.Fatalf("AddSecretVersion by exact name: %v", err)
+	}
+	assertContent(t, target, "BY_NAME")
+	if err := client.AddSecretVersion(ctx, SecretRef(target), []byte("BY_PATH")); err != nil {
+		t.Fatalf("AddSecretVersion by path: %v", err)
+	}
+	assertContent(t, target, "BY_PATH")
+}
+
+func TestLocalFileClient_AmbiguousNameIsRefused(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	first := filepath.Join(root, "a", "app.env")
+	second := filepath.Join(root, "b", "app.env")
+	writeTestFile(t, first, "A", 0600)
+	writeTestFile(t, second, "B", 0600)
+	client, err := NewLocalFileClient("test-project", []PathConfig{{Pattern: root + "/*/", FileTypes: []string{".env"}}})
+	if err != nil {
+		t.Fatalf("NewLocalFileClient: %v", err)
+	}
+
+	if err := client.DeleteSecret(ctx, "app.env"); err == nil {
+		t.Error("DeleteSecret succeeded on a name shared by two files")
+	}
+	if err := client.AddSecretVersion(ctx, "app.env", []byte("X")); err == nil {
+		t.Error("AddSecretVersion succeeded on a name shared by two files")
+	}
+	assertContent(t, first, "A")
+	assertContent(t, second, "B")
+
+	if err := client.DeleteSecret(ctx, SecretRef(second)); err != nil {
+		t.Fatalf("DeleteSecret by path: %v", err)
+	}
+	assertContent(t, first, "A")
+	if _, err := os.Stat(second); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected %s to be deleted, stat err = %v", second, err)
+	}
+}
+
+func TestLocalFileClient_NewFilesAndBackupsAreOwnerOnly(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	base := filepath.Join(root, "new", "nested")
+	client, err := NewLocalFileClient("test-project", []PathConfig{{Pattern: base + "/", FileTypes: []string{".env"}}})
+	if err != nil {
+		t.Fatalf("NewLocalFileClient: %v", err)
+	}
+
+	info, err := client.CreateSecret(ctx, "fresh")
+	if err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+	created := filepath.Join(base, "fresh.env")
+	if string(info.FullPath) != created {
+		t.Errorf("FullPath = %q, want %q", info.FullPath, created)
+	}
+	assertMode(t, created, 0600)
+	assertMode(t, base, 0700)
+	assertMode(t, filepath.Dir(base), 0700)
+
+	existing := filepath.Join(base, "legacy.env")
+	untouched := filepath.Join(base, "untouched.env")
+	writeTestFile(t, existing, "OLD", 0644)
+	writeTestFile(t, untouched, "SAME", 0644)
+
+	if err := client.AddSecretVersion(ctx, SecretRef(existing), []byte("NEW")); err != nil {
+		t.Fatalf("AddSecretVersion: %v", err)
+	}
+	assertContent(t, existing, "NEW")
+	assertMode(t, existing, 0644)
+	assertMode(t, untouched, 0644)
+
+	backupDir := filepath.Join(base, ".smm-backups")
+	assertMode(t, backupDir, 0700)
+	backups, err := os.ReadDir(backupDir)
+	if err != nil || len(backups) != 1 {
+		t.Fatalf("expected one backup, got %d (err %v)", len(backups), err)
+	}
+	backup := filepath.Join(backupDir, backups[0].Name())
+	assertContent(t, backup, "OLD")
+	assertMode(t, backup, 0600)
+}
+
+func TestLocalFileClient_ExistingDirectoriesKeepTheirMode(t *testing.T) {
+	ctx := context.Background()
+	client, dir := newTempFileClient(t, ".env")
+	if err := os.Chmod(dir, 0755); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+	backupDir := filepath.Join(dir, ".smm-backups")
+	if err := os.Mkdir(backupDir, 0755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if err := os.Chmod(backupDir, 0755); err != nil {
+		t.Fatalf("Chmod: %v", err)
+	}
+
+	if _, err := client.CreateSecret(ctx, "app"); err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+	if err := client.AddSecretVersion(ctx, "app.env", []byte("V")); err != nil {
+		t.Fatalf("AddSecretVersion: %v", err)
+	}
+	assertMode(t, dir, 0755)
+	assertMode(t, backupDir, 0755)
+}
+
+func TestLocalFileClient_CreateSecretRefusesExistingFile(t *testing.T) {
+	ctx := context.Background()
+	client, dir := newTempFileClient(t, ".env")
+	existing := filepath.Join(dir, "app.env")
+	writeTestFile(t, existing, "PRECIOUS", 0644)
+
+	_, err := client.CreateSecret(ctx, "app")
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("CreateSecret error = %v, want os.ErrExist", err)
+	}
+	assertContent(t, existing, "PRECIOUS")
+	assertMode(t, existing, 0644)
+}
+
+func TestLocalFileClient_CreateSecretRefusesSymlink(t *testing.T) {
+	ctx := context.Background()
+	client, dir := newTempFileClient(t, ".env")
+	outside := filepath.Join(t.TempDir(), "outside.env")
+	if err := os.Symlink(outside, filepath.Join(dir, "link.env")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	if _, err := client.CreateSecret(ctx, "link"); err == nil {
+		t.Error("CreateSecret followed a dangling symlink")
+	}
+	if _, err := os.Stat(outside); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("symlink target was created, stat err = %v", err)
+	}
+}
+
+func TestLocalFileClient_CreateSecretRejectsEscapingNames(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	base := filepath.Join(root, "secrets")
+	client, err := NewLocalFileClient("test-project", []PathConfig{{Pattern: base + "/", FileTypes: []string{".env"}}})
+	if err != nil {
+		t.Fatalf("NewLocalFileClient: %v", err)
+	}
+
+	for _, name := range []string{"", " ", ".", "..", "../escaped", "sub/escaped", `sub\escaped`, "/abs", "../../escaped", "nul\x00byte"} {
+		if _, err := client.CreateSecret(ctx, name); err == nil {
+			t.Errorf("CreateSecret(%q) succeeded", name)
+		}
+	}
+
+	var created []string
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			created = append(created, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("WalkDir: %v", err)
+	}
+	if len(created) != 0 {
+		t.Errorf("rejected names still created files: %v", created)
+	}
+	if _, err := os.Stat(base); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("rejected names created the base directory, stat err = %v", err)
+	}
+
+	if _, err := client.CreateSecret(ctx, "..dotted"); err != nil {
+		t.Errorf("CreateSecret(\"..dotted\") failed: %v", err)
+	}
+}

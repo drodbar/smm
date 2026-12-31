@@ -244,7 +244,9 @@ Un proyecto `file` lista como secreto cada archivo que coincide con sus patrones
 
 - Los archivos se leen y escriben tal cual y **sin cifrar**; al guardar se sobrescribe el archivo, copiando antes el contenido anterior a una carpeta `.smm-backups` junto a él
 - Cada secreto tiene una única versión; borrar un secreto borra el archivo inmediatamente
-- Los secretos nuevos se crean en el directorio del primer patrón, con la extensión de su primer tipo de archivo
+- Los secretos nuevos se crean en el directorio del primer patrón, con la extensión de su primer tipo de archivo. El nombre no puede contener separadores de ruta, y crear un secreto cuyo archivo ya existe es un error en lugar de vaciarlo
+- Los archivos que SMM crea y sus copias de seguridad reciben permisos `0600`, y los directorios que crea `0700`. Guardar sobre un archivo existente conserva sus permisos, así que un archivo compartido con otros usuarios sigue siendo legible para ellos
+- Un secreto se identifica por la ruta de su archivo o por su nombre exacto; si varios archivos comparten nombre, las operaciones por nombre se rechazan
 
 ## Contribuir
 

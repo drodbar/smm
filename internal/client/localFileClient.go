@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,11 +32,15 @@ type PathConfig struct {
 	Name      string   `yaml:"name"`       // Optional name pattern for secrets, e.g., "[...] fileName" where ... represents directory levels
 }
 
+const (
+	secretFileMode os.FileMode = 0600
+	secretDirMode  os.FileMode = 0700
+)
+
 func NewLocalFileClient(projectID string, paths []PathConfig) (*LocalFileClient, error) {
 	return &LocalFileClient{projectID: projectID, config: LocalClientConfig{Paths: paths}}, nil
 }
 
-// scanFiles discovers all files matching the configured patterns
 func (l *LocalFileClient) scanFiles() ([]SecretInfo, error) {
 	var allFiles []string
 
@@ -48,7 +53,6 @@ func (l *LocalFileClient) scanFiles() ([]SecretInfo, error) {
 		allFiles = append(allFiles, files...)
 	}
 
-	// Convert file paths to SecretInfo objects
 	var secretInfos []SecretInfo
 	for _, filePath := range allFiles {
 		secretInfo, err := l.createSecretInfo(filePath)
@@ -63,14 +67,11 @@ func (l *LocalFileClient) scanFiles() ([]SecretInfo, error) {
 	return secretInfos, nil
 }
 
-// fileMatchesPathConfig checks if a file path matches a specific PathConfig
 func (l *LocalFileClient) fileMatchesPathConfig(filePath string, pathConfig PathConfig) bool {
-	// Check if the file is in a directory that matches the pattern
 	dirs := l.expandDirectoryPattern(pathConfig.Pattern)
 
 	for _, dir := range dirs {
 		if strings.HasPrefix(filePath, dir) {
-			// Check if the file matches any of the file types
 			fileName := filepath.Base(filePath)
 			for _, fileType := range pathConfig.FileTypes {
 				if l.fileMatchesType(fileName, fileType) {
@@ -83,69 +84,51 @@ func (l *LocalFileClient) fileMatchesPathConfig(filePath string, pathConfig Path
 	return false
 }
 
-// fileMatchesType checks if a filename matches a file type pattern
 func (l *LocalFileClient) fileMatchesType(fileName, fileType string) bool {
 	if strings.HasPrefix(fileType, ".") {
-		// Extension patterns like ".env" or ".env.*"
 		if strings.Contains(fileType, "*") {
-			// For patterns like ".env.*", check if it starts with the base extension
 			baseExt := strings.TrimSuffix(fileType, "*")
 			return strings.Contains(fileName, baseExt)
 		} else {
-			// For exact extensions like ".env"
 			return strings.HasSuffix(fileName, fileType)
 		}
 	} else {
-		// Full filename patterns like "secrets.yaml" or "*.key"
 		if strings.Contains(fileType, "*") {
-			// Use filepath.Match for wildcard patterns
 			matched, _ := filepath.Match(fileType, fileName)
 			return matched
 		} else {
-			// Exact filename match
 			return fileName == fileType
 		}
 	}
 }
 
-// generateSecretName generates a secret name based on the PathConfig.Name pattern
-// If no pattern is specified, returns the original fileName
-// Pattern format: "[...] fileName" where ... represents directory levels to traverse up
+// generateSecretName applies the PathConfig.Name pattern "[...] fileName", where the
+// number of dots picks how many directory levels above the file give the bracketed name.
 func (l *LocalFileClient) generateSecretName(filePath string, pathConfig PathConfig) string {
 	fileName := filepath.Base(filePath)
 
-	// If no name pattern is specified, return the original fileName for backward compatibility
 	if pathConfig.Name == "" {
 		return fileName
 	}
 
-	// Find the [...] pattern first
 	startIdx := strings.Index(pathConfig.Name, "[")
 	endIdx := strings.Index(pathConfig.Name, "]")
 
-	// Check if pattern contains brackets
 	if startIdx != -1 || endIdx != -1 {
-		// If we have brackets, they must be well-formed
 		if startIdx == -1 || endIdx == -1 || endIdx <= startIdx {
-			// Malformed brackets - fallback to original filename
 			return fileName
 		}
 	} else {
-		// No brackets at all - treat as literal name pattern
-		// Replace "fileName" placeholder with actual file name
 		return strings.ReplaceAll(pathConfig.Name, "fileName", fileName)
 	}
 
-	// Extract the dots pattern
 	dotsPattern := pathConfig.Name[startIdx+1 : endIdx]
 	dotCount := strings.Count(dotsPattern, ".")
 
 	if dotCount == 0 {
-		return fileName // No dots means no directory traversal
+		return fileName
 	}
 
-	// Navigate up the directory tree
-	// Start from the directory containing the file
 	currentPath := filepath.Dir(filePath)
 
 	// For single dot [.], we want the directory name itself
@@ -156,43 +139,35 @@ func (l *LocalFileClient) generateSecretName(filePath string, pathConfig PathCon
 		targetPath = filepath.Dir(targetPath)
 	}
 
-	// Get the directory name at the target level
 	targetDirName := filepath.Base(targetPath)
 	if targetDirName == "/" || targetDirName == "." || targetDirName == "" {
-		targetDirName = "root" // Fallback name
+		targetDirName = "root"
 	}
 
-	// Replace the [...] pattern with [targetDirName]
 	result := pathConfig.Name[:startIdx+1] + targetDirName + pathConfig.Name[endIdx:]
 
-	// Replace fileName placeholder with actual file name
 	result = strings.ReplaceAll(result, "fileName", fileName)
 
 	return result
 }
 
-// expandPathPattern expands a PathConfig into actual file paths
 func (l *LocalFileClient) expandPathPattern(pathConfig PathConfig) ([]string, error) {
 	var allFiles []string
 
 	// Handle patterns that may contain spaces by using a custom expansion
 	dirs := l.expandDirectoryPattern(pathConfig.Pattern)
 
-	// For each matching directory, find files matching the file type patterns
 	for _, dir := range dirs {
 		for _, fileType := range pathConfig.FileTypes {
 			var pattern string
 
-			// Handle different file type patterns
 			if strings.HasPrefix(fileType, ".") {
-				// Extension patterns like ".env" or ".env.*"
 				if strings.Contains(fileType, "*") {
 					pattern = filepath.Join(dir, "*"+fileType)
 				} else {
 					pattern = filepath.Join(dir, "*"+fileType)
 				}
 			} else {
-				// Full filename patterns like "secrets.yaml" or "*.key"
 				pattern = filepath.Join(dir, fileType)
 			}
 
@@ -202,7 +177,6 @@ func (l *LocalFileClient) expandPathPattern(pathConfig PathConfig) ([]string, er
 				continue
 			}
 
-			// Filter out directories, we only want files
 			for _, file := range files {
 				if info, err := os.Stat(file); err == nil && !info.IsDir() {
 					allFiles = append(allFiles, file)
@@ -214,29 +188,25 @@ func (l *LocalFileClient) expandPathPattern(pathConfig PathConfig) ([]string, er
 	return l.deduplicateFiles(allFiles), nil
 }
 
-// expandDirectoryPattern handles directory patterns with wildcards, even with spaces in paths
+// expandDirectoryPattern expands wildcards itself when filepath.Glob finds nothing,
+// which happens with spaces in the path.
 func (l *LocalFileClient) expandDirectoryPattern(pattern string) []string {
-	// First try the standard filepath.Glob
 	if dirs, err := filepath.Glob(pattern); err == nil && len(dirs) > 0 {
 		return dirs
 	}
 
 	// If that fails (usually due to spaces), try manual expansion
-	// Split the pattern by the first wildcard
 	wildcardPos := strings.Index(pattern, "*")
 	if wildcardPos == -1 {
-		// No wildcard, check if directory exists
 		if info, err := os.Stat(pattern); err == nil && info.IsDir() {
 			return []string{pattern}
 		}
 		return []string{}
 	}
 
-	// Find the directory part before the wildcard
 	beforeWildcard := pattern[:wildcardPos]
 	afterWildcard := pattern[wildcardPos+1:]
 
-	// Find the last directory separator before the wildcard
 	lastSep := strings.LastIndex(beforeWildcard, string(os.PathSeparator))
 	if lastSep == -1 {
 		return []string{}
@@ -245,7 +215,6 @@ func (l *LocalFileClient) expandDirectoryPattern(pattern string) []string {
 	baseDir := beforeWildcard[:lastSep]
 	matchPrefix := beforeWildcard[lastSep+1:]
 
-	// Read the base directory
 	entries, err := os.ReadDir(baseDir)
 	if err != nil {
 		log.Debug().Err(err).Str("baseDir", baseDir).Msg("Failed to read base directory")
@@ -256,7 +225,6 @@ func (l *LocalFileClient) expandDirectoryPattern(pattern string) []string {
 	for _, entry := range entries {
 		if entry.IsDir() && strings.HasPrefix(entry.Name(), matchPrefix) {
 			fullPath := filepath.Join(baseDir, entry.Name()) + afterWildcard
-			// Verify the full path exists
 			if info, err := os.Stat(fullPath); err == nil && info.IsDir() {
 				dirs = append(dirs, fullPath)
 			}
@@ -266,7 +234,6 @@ func (l *LocalFileClient) expandDirectoryPattern(pattern string) []string {
 	return dirs
 }
 
-// deduplicateFiles removes duplicate file paths
 func (l *LocalFileClient) deduplicateFiles(files []string) []string {
 	seen := make(map[string]bool)
 	var result []string
@@ -281,9 +248,7 @@ func (l *LocalFileClient) deduplicateFiles(files []string) []string {
 	return result
 }
 
-// createSecretInfo converts a file path into a SecretInfo object using the matching PathConfig
 func (l *LocalFileClient) createSecretInfo(filePath string) (SecretInfo, error) {
-	// Find the matching PathConfig for this file
 	var matchingPathConfig *PathConfig
 	for _, pathConfig := range l.config.Paths {
 		if l.fileMatchesPathConfig(filePath, pathConfig) {
@@ -295,26 +260,22 @@ func (l *LocalFileClient) createSecretInfo(filePath string) (SecretInfo, error) 
 	return l.createSecretInfoWithConfig(filePath, matchingPathConfig)
 }
 
-// createSecretInfoWithConfig converts a file path into a SecretInfo object using a specific PathConfig
 func (l *LocalFileClient) createSecretInfoWithConfig(filePath string, pathConfig *PathConfig) (SecretInfo, error) {
 	fileInfo, err := os.Stat(filePath)
 	if err != nil {
 		return SecretInfo{}, fmt.Errorf("failed to stat file %s: %w", filePath, err)
 	}
 
-	// Extract file name and directory information
 	fileName := filepath.Base(filePath)
 	dirPath := filepath.Dir(filePath)
 	ext := filepath.Ext(filePath)
 
-	// Create labels and annotations following the plan format
 	labels := map[string]string{
 		"type":      "local-file",
 		"directory": dirPath,
 		"extension": ext,
 	}
 
-	// Add specific labels based on file type
 	if strings.Contains(fileName, ".env") {
 		labels["file_type"] = "env-file"
 	} else if strings.HasSuffix(fileName, ".json") {
@@ -331,30 +292,26 @@ func (l *LocalFileClient) createSecretInfoWithConfig(filePath string, pathConfig
 		"mode":          fileInfo.Mode().String(),
 	}
 
-	// Generate the secret name using the PathConfig if available
 	var secretName string
 	if pathConfig != nil {
 		secretName = l.generateSecretName(filePath, *pathConfig)
 	} else {
-		secretName = fileName // Fallback to original behavior
+		secretName = fileName
 	}
 
 	return SecretInfo{
-		Name:       secretName,
-		FullPath:   SecretRef(filePath),
-		CreateTime: fileInfo.ModTime(), // Use modification time as creation time
+		Name:     secretName,
+		FullPath: SecretRef(filePath),
+		// Files carry no portable creation time.
+		CreateTime: fileInfo.ModTime(),
 		Metadata:   labelsAndAnnotations(labels, annotations),
 	}, nil
 }
 
-// Secrets returns all discovered files as SecretInfo objects
-// Implements the Client interface
 func (l *LocalFileClient) Secrets(_ context.Context) ([]SecretInfo, error) {
 	return l.scanFiles()
 }
 
-// GetSecret reads and returns the contents of the specified file
-// As per the plan, this returns the current version of the file
 func (l *LocalFileClient) GetSecret(_ context.Context, secretName SecretRef) ([]byte, error) {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
@@ -372,14 +329,11 @@ func (l *LocalFileClient) GetSecret(_ context.Context, secretName SecretRef) ([]
 	return content, nil
 }
 
-// GetSecretInfo returns detailed information about a specific secret/file
 func (l *LocalFileClient) GetSecretInfo(_ context.Context, fullPath SecretRef) (SecretInfo, error) {
-	// If fullPath is actually a file path, return its info directly
 	if _, err := os.Stat(string(fullPath)); err == nil {
 		return l.createSecretInfo(string(fullPath))
 	}
 
-	// Otherwise, search in discovered files
 	secrets, err := l.scanFiles()
 	if err != nil {
 		return SecretInfo{}, fmt.Errorf("failed to scan files: %w", err)
@@ -394,8 +348,6 @@ func (l *LocalFileClient) GetSecretInfo(_ context.Context, fullPath SecretRef) (
 	return SecretInfo{}, fmt.Errorf("secret not found: %s", fullPath)
 }
 
-// GetSecretVersions returns version information for a secret
-// As per the plan, local files only have one version (the current one)
 func (l *LocalFileClient) GetSecretVersions(_ context.Context, secretName SecretRef) ([]Version, error) {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
@@ -407,7 +359,6 @@ func (l *LocalFileClient) GetSecretVersions(_ context.Context, secretName Secret
 		return nil, fmt.Errorf("failed to stat file %s: %w", filePath, err)
 	}
 
-	// Local files only have one version - the current one
 	version := Version{
 		ID:        "1",
 		Current:   true,
@@ -418,23 +369,24 @@ func (l *LocalFileClient) GetSecretVersions(_ context.Context, secretName Secret
 	return []Version{version}, nil
 }
 
-// GetSecretVersion returns the content of a specific version of a secret
 // Since local files don't have historical versions, this always returns the current content
 func (l *LocalFileClient) GetSecretVersion(ctx context.Context, secretName SecretRef, version VersionID) ([]byte, error) {
 	if version == "" {
 		return nil, errEmptyVersionID
 	}
-	// For local files, any version request returns the current content
 	log.Debug().Str("secret", string(secretName)).Str("version", string(version)).
 		Msg("Returning current version (local files don't support historical versions)")
 
 	return l.GetSecret(ctx, secretName)
 }
 
-// CreateSecret creates a new empty file for the given secret name
+// CreateSecret never replaces an existing file: the name is new or the call fails.
 func (l *LocalFileClient) CreateSecret(_ context.Context, name string) (SecretInfo, error) {
 	if len(l.config.Paths) == 0 {
 		return SecretInfo{}, fmt.Errorf("no configured paths for LocalFileClient")
+	}
+	if err := validateNewSecretName(name); err != nil {
+		return SecretInfo{}, err
 	}
 
 	baseDir := strings.Replace(l.config.Paths[0].Pattern, "*", "", -1)
@@ -446,12 +398,22 @@ func (l *LocalFileClient) CreateSecret(_ context.Context, name string) (SecretIn
 	}
 
 	filePath := filepath.Join(baseDir, name+fileExt)
-	if err := os.MkdirAll(baseDir, 0755); err != nil {
+	if filepath.Dir(filePath) != baseDir {
+		return SecretInfo{}, fmt.Errorf("invalid secret name %q: it must stay inside %s", name, baseDir)
+	}
+	if err := os.MkdirAll(baseDir, secretDirMode); err != nil {
 		return SecretInfo{}, fmt.Errorf("failed to create directory %s: %w", baseDir, err)
 	}
 
-	emptyData := []byte{}
-	if err := os.WriteFile(filePath, emptyData, 0644); err != nil {
+	// O_EXCL also refuses a symlink at filePath, so the new file cannot be redirected elsewhere.
+	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, secretFileMode)
+	if errors.Is(err, os.ErrExist) {
+		return SecretInfo{}, fmt.Errorf("secret %q already exists: %w", name, os.ErrExist)
+	}
+	if err != nil {
+		return SecretInfo{}, fmt.Errorf("failed to create file %s: %w", filePath, err)
+	}
+	if err := file.Close(); err != nil {
 		return SecretInfo{}, fmt.Errorf("failed to create file %s: %w", filePath, err)
 	}
 
@@ -459,24 +421,34 @@ func (l *LocalFileClient) CreateSecret(_ context.Context, name string) (SecretIn
 	return l.createSecretInfo(filePath)
 }
 
-// AddSecretVersion creates a new version of a secret by overwriting the file
-// Since local files don't support versioning, this overwrites the existing file
+func validateNewSecretName(name string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return errors.New("invalid secret name: it is blank")
+	case name == "." || name == "..":
+		return fmt.Errorf("invalid secret name %q", name)
+	case strings.ContainsAny(name, `/\`+"\x00") || strings.ContainsRune(name, filepath.Separator):
+		return fmt.Errorf("invalid secret name %q: it cannot contain path separators", name)
+	}
+	return nil
+}
+
+// AddSecretVersion overwrites the file: local files have no version history,
+// so the previous content is only kept as a backup copy next to it.
 func (l *LocalFileClient) AddSecretVersion(_ context.Context, secretName SecretRef, payload []byte) error {
 	filePath, err := l.findSecretPath(secretName)
 	if err != nil {
 		return fmt.Errorf("secret not found for update: %w", err)
 	}
 
-	// Create backup directory if it doesn't exist
-	backupDir := filepath.Dir(filePath) + "/.smm-backups"
-	if err := os.MkdirAll(backupDir, 0755); err != nil {
+	backupDir := filepath.Join(filepath.Dir(filePath), ".smm-backups")
+	if err := os.MkdirAll(backupDir, secretDirMode); err != nil {
 		log.Warn().Err(err).Msg("Failed to create backup directory")
 	} else {
-		// Create a timestamped backup
 		backupFile := filepath.Join(backupDir, fmt.Sprintf("%s.%d.backup",
 			filepath.Base(filePath), time.Now().Unix()))
 		if originalContent, err := os.ReadFile(filePath); err == nil {
-			if err := os.WriteFile(backupFile, originalContent, 0644); err != nil {
+			if err := os.WriteFile(backupFile, originalContent, secretFileMode); err != nil {
 				log.Warn().Err(err).Str("backup", backupFile).Msg("Failed to create backup")
 			} else {
 				log.Info().Str("backup", backupFile).Msg("Created backup before overwrite")
@@ -484,8 +456,7 @@ func (l *LocalFileClient) AddSecretVersion(_ context.Context, secretName SecretR
 		}
 	}
 
-	// Write the new content
-	if err := os.WriteFile(filePath, payload, 0644); err != nil {
+	if err := os.WriteFile(filePath, payload, secretFileMode); err != nil {
 		return fmt.Errorf("failed to write file %s: %w", filePath, err)
 	}
 
@@ -495,7 +466,6 @@ func (l *LocalFileClient) AddSecretVersion(_ context.Context, secretName SecretR
 	return nil
 }
 
-// findSecretPath finds the full file path for a given secret name
 func (l *LocalFileClient) DeleteSecret(_ context.Context, name SecretRef) error {
 	filePath, err := l.findSecretPath(name)
 	if err != nil {
@@ -522,25 +492,33 @@ func (l *LocalFileClient) DestroySecretVersion(_ context.Context, name SecretRef
 	return fmt.Errorf("destroy version of local file: %w", errors.ErrUnsupported)
 }
 
+// A ref is a file path or a whole secret name. Names are not unique across
+// directories, so a name shared by several files is refused rather than
+// letting a write or delete land on an arbitrary one.
 func (l *LocalFileClient) findSecretPath(secretName SecretRef) (string, error) {
 	secrets, err := l.scanFiles()
 	if err != nil {
 		return "", fmt.Errorf("failed to scan files: %w", err)
 	}
 
-	// Look for exact name match first
 	for _, info := range secrets {
 		if info.FullPath == secretName {
 			return string(info.FullPath), nil
 		}
 	}
 
-	// Look for partial name match (useful for files with extensions)
+	var named []string
 	for _, info := range secrets {
-		if strings.Contains(info.Name, string(secretName)) {
-			return string(info.FullPath), nil
+		if info.Name == string(secretName) && !slices.Contains(named, string(info.FullPath)) {
+			named = append(named, string(info.FullPath))
 		}
 	}
-
-	return "", fmt.Errorf("secret not found: %s", secretName)
+	switch len(named) {
+	case 0:
+		return "", fmt.Errorf("secret not found: %s", secretName)
+	case 1:
+		return named[0], nil
+	default:
+		return "", fmt.Errorf("secret name %q is ambiguous: it matches %s", secretName, strings.Join(named, ", "))
+	}
 }

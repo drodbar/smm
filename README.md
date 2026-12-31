@@ -244,7 +244,9 @@ A `file` project lists every file matched by its `paths` patterns as a secret, n
 
 - Files are read and written as-is and **unencrypted**; saving overwrites the file and first copies the old content to a `.smm-backups` folder next to it
 - Each secret has a single version; deleting a secret deletes the file immediately
-- New secrets are created in the directory of the first pattern, with the extension of its first file type
+- New secrets are created in the directory of the first pattern, with the extension of its first file type. The name cannot contain path separators, and creating a secret whose file already exists is an error instead of emptying it
+- Files SMM creates and their backups get `0600` permissions, directories it creates `0700`. Saving over an existing file keeps its permissions, so a file shared with other users stays readable to them
+- A secret is addressed by its file path or its exact name; if several files share a name, operations by name are refused
 
 ## Contributing
 
