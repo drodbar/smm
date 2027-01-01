@@ -75,9 +75,9 @@ func GetProjectIDs() []string {
 
 func AddProjectID(projectId string) {
 	var projects []Project
-	err := viper.UnmarshalKey("projects", &projects)
-	if err != nil {
-		projects = []Project{}
+	if err := viper.UnmarshalKey("projects", &projects); err != nil {
+		// Saving a reset list would wipe the user's config.
+		return
 	}
 
 	for _, project := range projects {
